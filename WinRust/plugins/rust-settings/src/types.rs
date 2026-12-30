@@ -88,6 +88,7 @@ pub(crate) enum Tone {
 pub(crate) enum Op {
     Advanced(advanced::Setting),
     Recording(usize),
+    FileApp(&'static str),
     Preference(preferences::Pref),
     Res,
     Hz,
@@ -198,8 +199,7 @@ pub(crate) enum Cmd {
     BarAction(u8),
     UiFont,
     ResetUiFont,
-    /// Opens Windows Settings > Default apps on the page of this registered app; `true`: it is already the default.
-    DefaultApps(String, bool),
+    FileTypes(&'static str),
     /// Defender's command line tool with these arguments.
     Defender(&'static [&'static str]),
     /// Opens a Windows Security (`windowsdefender://`) page directly.

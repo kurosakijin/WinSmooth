@@ -470,6 +470,16 @@ impl App {
                 self.expect();
                 self.close(false);
                 util::thread("open", move || {
+                    if crate::update::paired() {
+                        let opened = match u.as_str() {
+                            "taskmgr.exe" => util::companion(r"rtaskmgr\rtaskmgr-win32.exe", ""),
+                            "eventvwr.msc" => util::companion(r"wintools\wintools.exe", "events"),
+                            "devmgmt.msc" => util::companion(r"wintools\wintools.exe", "devices"),
+                            "diskmgmt.msc" => util::companion(r"wintools\wintools.exe", "disks"),
+                            _ => false,
+                        };
+                        if opened { return; }
+                    }
                     if crate::update::paired() && u.starts_with("ms-settings:") {
                         let key = u.split('?').next().unwrap_or_default();
                         if key.bytes().all(|c| c.is_ascii_alphanumeric() || b":-".contains(&c)) {

@@ -2,10 +2,12 @@ use super::*;
 use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG};
 
 pub(crate) fn st_install() -> Result<(), String> {
-    migrate_link("rust-settings", "Rust Control Panel");
-    let r = tool_install("rust-settings.exe", &st_dir(), Some("Rust Control Panel")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None));
+    migrate_link("rust-settings", "Control Panel");
+    let r = tool_install("rust-settings.exe", &st_dir(), Some("Control Panel")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None))
+        .and_then(|_| tool_install("wintube.exe", &st_dir(), Some("WinTube")))
+        .and_then(|_| tool_install("winclean.exe", &st_dir(), Some("WinClean")));
     if r.is_ok() {
-        soft("Rust Defender", shortcut(&start_lnk("Rust Defender"), &st_dir().join("rust-settings.exe"), "rustdefender"));
+        soft("Defender", shortcut(&start_lnk("Defender"), &st_dir().join("rust-settings.exe"), "rustdefender"));
     }
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
@@ -24,7 +26,8 @@ pub(crate) fn st_install() -> Result<(), String> {
 pub(crate) fn st_uninstall() -> Result<(), String> {
     soft("Windows Terminal", i18n::terminal::disable().map_err(|e| e.to_string()));
     let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustWallpaper");
-    let _ = fs::remove_file(start_lnk("Rust Defender"));
+    let _ = fs::remove_file(start_lnk("Defender"));
+    for name in ["WinTube", "WinClean"] { let _ = fs::remove_file(start_lnk(name)); }
     tool_remove("rust-settings"); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting
     let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustNightLight");
@@ -64,8 +67,8 @@ pub(crate) fn files_install() -> Result<(), String> {
         i18n::proc::kill_exe(&dst);
         fs::create_dir_all(files_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rust-explorer.exe"), &dst)?;
-        migrate_link("rust-explorer-app", "WinSmooth Explorer");
-        soft("WinSmooth Explorer", shortcut(&start_lnk("WinSmooth Explorer"), &dst, ""));
+        migrate_link("rust-explorer-app", "Explorer (standalone)");
+        soft("Explorer (standalone)", shortcut(&start_lnk("Explorer (standalone)"), &dst, ""));
         Ok(())
     })
 }
@@ -91,7 +94,7 @@ pub(crate) fn wz_uninstall() -> Result<(), String> {
 
 /// "Open with" entry and a Default apps entry; the default itself stays the user's choice (Windows does not allow setting it from code).
 pub(crate) fn pv_install() -> Result<(), String> {
-    tool_install("photoview.exe", &pv_dir(), Some("Photo viewer"))?;
+    tool_install("photoview.exe", &pv_dir(), Some("Photo Viewer"))?;
     // Keep the import in the protected staging directory. A pre-existing register.reg can belong to someone else.
     with_payload(&[], |dir| {
         let f = dir.join("register.reg");
@@ -104,7 +107,7 @@ pub(super) fn pv_registration() -> String {
     let exe = pv_dir().join("photoview.exe").display().to_string().replace('\\', r"\\");
     let mut reg = format!(
         "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
-         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
+         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"Photo Viewer\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
     );
     for e in PV_EXTS {
         reg += &format!("\".{e}\"=\"{PV_PROG}\"\r\n");

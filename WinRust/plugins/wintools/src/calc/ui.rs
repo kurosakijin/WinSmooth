@@ -244,6 +244,20 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 11 => set_mode(h, Mode::Scientific),
                 12 => set_mode(h, Mode::Programmer),
                 13 => set_mode(h, Mode::Converter),
+                16 => {
+                    let focus = unsafe { GetFocus() };
+                    let field = item(FIELD);
+                    let (mut from, mut to) = (0u32, 0u32);
+                    send(field, EM_GETSEL, &mut from as *mut u32 as usize, &mut to as *mut u32 as isize);
+                    if focus == item(HISTORY) {
+                        if let Some(value) = history::chosen() { copy_text(h, &value); }
+                    } else if focus == field && from == to {
+                        let value = text(field);
+                        if !value.is_empty() { copy_text(h, &value); }
+                    } else {
+                        send(focus, WM_COPY, 0, 0);
+                    }
+                }
                 history::COPY => {
                     if let Some(r) = history::chosen() {
                         copy_text(h, &r);

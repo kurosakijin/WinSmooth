@@ -44,7 +44,7 @@ fn link(l: &mut List, name: &str, sub: &str, key: &'static str) {
 }
 
 pub(super) fn control_panel(l: &mut List) {
-    l.section("Rust Control Panel");
+    l.section("Control Panel");
     link(l, "System overview", "Device details, storage and Windows version", "--control-panel");
     let st = l.ui.st;
     if let Some(on) = st.net.wifi { l.switch("Wi-Fi", "", on, Act::Wifi(!on)); }

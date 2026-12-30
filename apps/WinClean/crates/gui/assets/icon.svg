@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="brush" x1=".15" x2=".8" y2="1">
+      <stop stop-color="#62f5e1"/><stop offset=".55" stop-color="#08bccf"/><stop offset="1" stop-color="#0871dc"/>
+    </linearGradient>
+    <linearGradient id="grip" x1=".35" y1=".1" x2=".85" y2=".85">
+      <stop stop-color="#8bcaff"/><stop offset=".5" stop-color="#329aff"/><stop offset="1" stop-color="#3450d9"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#f6ffff"/><stop offset="1" stop-color="#9bdeff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#grip)" d="M16 35Q18 23 28 25Q32 26 34 22L44 6C50 -3 64 7 56 15L41 29Q39 31 43 34Q50 42 42 50Z"/>
+  <path fill="#fff" opacity=".30" d="M19 31Q22 23 29 25Q32 26 34 22L44 6Q48 1 53 4L34 29Q32 32 26 31Z"/>
+  <path fill="url(#brush)" d="M19 31Q16 41 4 45Q1 46 4 49Q21 66 39 59L45 45Z"/>
+  <path fill="#2332b5" opacity=".33" d="M10 54Q18 52 23 45Q21 52 16 57ZM22 59Q29 54 32 49Q31 55 28 60Z"/>
+  <path fill="url(#rim)" d="M18 29Q19 28 21 29L46 42Q48 43 47 45L45 49Q44 51 42 50L16 36Q14 35 15 33Z"/>
+  <path fill="#58eced" d="M14 3Q16 13 25 14Q16 16 14 25Q12 16 3 14Q12 12 14 3Z"/>
+  <path fill="#7acaff" d="M28 3Q29 8 34 9Q29 10 28 15Q27 10 22 9Q27 8 28 3Z"/>
+</svg>

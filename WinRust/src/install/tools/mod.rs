@@ -117,9 +117,9 @@ pub(crate) fn tool_files(name: &str) -> Result<Vec<PathBuf>, String> {
 pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     let (label, legacy) = match name {
         "topbar" => ("WinSmooth", "WinSmooth"),
-        "rust-settings" => ("Rust Control Panel", "WinRust Settings"),
+        "rust-settings" => ("Control Panel", "Rust Control Panel"),
         "rust-shortcuts" => ("WinSmooth Shortcuts", "WinRust Shortcuts"),
-        "rust-explorer-app" => ("WinSmooth Explorer", "WinRust Explorer"),
+        "rust-explorer-app" => ("Explorer (standalone)", "WinSmooth Explorer"),
         "wiztree" => ("WinSmooth Disk", "WinRust Disk"),
         "photoview" => ("Photo viewer", "Photo viewer"),
         _ => return None,

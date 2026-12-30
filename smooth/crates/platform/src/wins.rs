@@ -153,8 +153,10 @@ impl Lister {
                 if entry.pid!=pid(h) && class(h)!="ApplicationFrameWindow" {
                     *entry=owner_of(h);
                 }
-                let o=entry.clone();
-                if is_shell_overlay(&class(h), &o.exe) || start_identity(&o.aumid) {
+                let mut o=entry.clone();
+                let cls = class(h);
+                if let Some(id) = crate::viewers::window_id(&cls, &o.exe) { o.aumid = id.to_owned(); }
+                if is_shell_overlay(&cls, &o.exe) || start_identity(&o.aumid) {
                     return None;
                 }
                 let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };

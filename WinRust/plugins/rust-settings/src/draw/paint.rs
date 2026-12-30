@@ -235,7 +235,7 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
             else if a.page == 17 { "Date & time" }
             else { &name };
         let defender=!a.home && a.page==SECURITY_PAGE && !security::is_home();
-        let parent = if defender {"Rust Defender"} else {sidebar::CATEGORIES[a.hub].0};
+        let parent = if defender {"Defender"} else {sidebar::CATEGORIES[a.hub].0};
         let y = RECT { left: l, top: p(53), right, bottom: p(96) };
         let measure = |s: &str| text_width(mem, a.fonts[1], s) * 27 / 25 + p(12);
         let width = measure(parent);

@@ -103,6 +103,16 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
                 match c {
                     Cmd::Page(i) => goto(hwnd, i),
+                    Cmd::FileTypes(section) => {
+                        goto(hwnd, 39);
+                        let top = APP.with_borrow(|a| {
+                            let rows = &a.pages[39].rows;
+                            rows.iter().position(|r| matches!(r, Row::Header(s) if s == section))
+                                .map_or(0, |i| row_top(rows, i))
+                        });
+                        clamp_scroll(hwnd, top);
+                        fx::FX.with_borrow_mut(|f| f.jump());
+                    }
                     Cmd::SmoothPage(arg) => {
                         if !smooth_taskbar().is_some_and(|exe|winrust_common::launch::executable_args(&exe, &[arg])) {
                             note("Could not open WinSmooth settings.".into());
@@ -218,7 +228,6 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     }
                     Cmd::DefenderUri(uri) => security::open_uri(hwnd, uri),
                     Cmd::ThemesPage => deskicon_rows::open_theme_page(hwnd),
-                    Cmd::DefaultApps(app, _) => default_apps::open(hwnd, &app),
                     Cmd::OpenShortcuts(tool) => {
                         if !winrust_common::shortcuts::open_tool(tool) {
                             if winrust_common::shortcuts::open_file_in_notepad() {

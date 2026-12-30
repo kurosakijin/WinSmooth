@@ -164,7 +164,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let gallery = matches!(op, Op::Gallery);
                     let open = if gallery { matches!(pg.rows.get(i + 1), Some(Row::Styles(0))) }
                         else { a.pick.as_ref().is_some_and(|pk| pk.row == i) };
-                    let value = value_text(i, || if let Op::AppOut(pid) = op { audio::app_out::text(*pid) } else { value() });
+                    let value = value_text(i, || match op {
+                        Op::AppOut(pid) => audio::app_out::text(*pid),
+                        Op::FileApp(ext) => default_apps::current(ext),
+                        _ => value(),
+                    });
                     let list = gallery || listed(*op);
                     let fw = if list || t.themed { (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5) } else { 0 };
                     let lr = if (hint.is_some() && list) || t.themed { RECT { right: (inner.right - fw - p(10)).max(inner.left), ..inner } } else { inner };

@@ -1,0 +1,76 @@
+name: WinTube upstream
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: wintube-upstream
+
+jobs:
+  check:
+    if: github.repository == 'kurosakijin/WinSmooth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Merge upstream source changes without running upstream code
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop.git
+          base=$(cat apps/WinTube/UPSTREAM)
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 "$upstream" refs/heads/main
+          head=$(git rev-parse FETCH_HEAD)
+          if [[ "$head" == "$base" ]]; then
+            echo "WinTube is current at $head"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 "$upstream" "$base"
+          patch="$RUNNER_TEMP/wintube.patch"
+          git diff --binary --full-index --no-renames "$base" "$head" -- \
+            Cargo.toml Cargo.lock build.rs LICENSE src vendor third_party assets \
+            ':(exclude)assets/logo.*' ':(exclude)assets/accent/**' ':(exclude)assets/streamtube.ico' > "$patch"
+          if [[ -s "$patch" ]]; then
+            git apply --3way --index --directory=apps/WinTube "$patch" || {
+              echo "::error::WinTube requires a manual merge of $base..$head. No branch was pushed."
+              exit 1
+            }
+          fi
+          git grep -q '^name = "wintube"$' -- apps/WinTube/Cargo.toml
+          printf '%s\n' "$head" > apps/WinTube/UPSTREAM
+          sed -i "s|Stream-Tube-Desktop/tree/$base|Stream-Tube-Desktop/tree/$head|g" README.md
+          git add README.md apps/WinTube/UPSTREAM
+          git diff --cached --stat
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Request review
+        if: steps.sync.outputs.head != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: ${{ steps.sync.outputs.head }}
+          BASE: ${{ steps.sync.outputs.base }}
+        run: |
+          set -euo pipefail
+          branch="sync/wintube-${UPSTREAM:0:12}"
+          if [[ -n "$(gh pr list --state open --base main --json headRefName --jq '.[] | select(.headRefName | startswith("sync/wintube-")) | .headRefName')" ]]; then
+            echo "A WinTube update is already under review."
+            exit 0
+          fi
+          gh auth setup-git
+          if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Sync WinTube with Stream Tube ${UPSTREAM:0:12}"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "WinTube · Stream Tube ${UPSTREAM:0:12}" \
+            --body "Review the [upstream changes](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/compare/$BASE...$UPSTREAM) and test the WinTube Windows build, account persistence and playback before merging."

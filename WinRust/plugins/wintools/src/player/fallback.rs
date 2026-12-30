@@ -21,6 +21,10 @@ pub(super) fn offer(h: HWND, path: &Path) {
         info(h,t!("Файл недоступен.", "This file is no longer available."));
         return;
     }
+    if SCREEN.with_borrow(|kind| matches!(kind, ScreenKind::Audio(..))) && winrust_common::audio::default_device(false).is_none() {
+        info(h,t!("Нет устройства вывода звука.", "No audio output is available. Connect speakers or headphones, then reopen the track."));
+        return;
+    }
     let Some(app) = vlc() else {
         info(h,t!("Нет доступного декодера.", "Neither WinSmooth nor Windows could decode this file. Check the file or repair Media Player."));
         return;

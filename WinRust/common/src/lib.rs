@@ -350,6 +350,8 @@ mod tests {
             r"rust-explorer\rust-explorer.exe",
             r"rust-settings\rust-settings.exe",
             r"rust-settings\rs-wallpaper.exe",
+            r"rust-settings\wintube.exe",
+            r"rust-settings\winclean.exe",
             r"rust-shortcuts\rust-shortcuts.exe",
             r"WinRust\WinRust.exe",
             r"WinRust\version.txt",
@@ -436,7 +438,8 @@ mod tests {
         assert_eq!(super::install::update_state_file(), real_pd_path.join(r"WinRust\update-state.txt"));
         assert_eq!(
             super::install::component_exe_paths("rust-settings"),
-            vec![real_pf_path.join(r"rust-settings\rust-settings.exe"), real_pf_path.join(r"rust-settings\rs-wallpaper.exe")]
+            vec![real_pf_path.join(r"rust-settings\rust-settings.exe"), real_pf_path.join(r"rust-settings\rs-wallpaper.exe"),
+                real_pf_path.join(r"rust-settings\wintube.exe"), real_pf_path.join(r"rust-settings\winclean.exe")]
         );
         assert_eq!(super::install::installed_components(), super::install::installed_components_in(&real_pf_path));
         assert_eq!(super::style::data_dir(), Some(real_pd_path.join("WinRust")));

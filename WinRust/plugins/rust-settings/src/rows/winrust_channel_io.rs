@@ -158,7 +158,7 @@ pub(crate) fn open_dev_folder(dir: &str) {
         return;
     }
     if !winrust_common::file_manager().is_some_and(|rx| winrust_common::launch::executable_args(&rx, &[dir])) {
-        note("Rust Explorer is unavailable.".into());
+        note("Explorer is unavailable.".into());
     }
 }
 

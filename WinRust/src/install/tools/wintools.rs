@@ -156,12 +156,13 @@ fn wt_sync_links(selected: WtSelection) {
     let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
     for (i, (ru, en, tool)) in WT_LINKS.into_iter().enumerate() {
         let remove = !selected.has_id(tool);
-        let candidates: Vec<PathBuf> = wintools_links::names(ru, en).into_iter()
+        let mut candidates: Vec<PathBuf> = wintools_links::names(ru, en).into_iter()
             .flat_map(|n| [start_lnk(&n.replace("WinRust", "WinSmooth")), start_lnk(n)]).collect();
+        let preferred = start_lnk(en.trim_start_matches("WinRust "));
+        candidates.push(preferred.clone());
         if remove && !candidates.iter().any(|p| p.exists()) {
             continue;
         }
-        let preferred = start_lnk(&i18n::tables::extra(en, t!(ru, en)).replace("WinRust", "WinSmooth"));
         let names = candidates.iter().map(|p| quote(p)).collect::<Vec<_>>().join(",");
         let script = format!("& {{\n{}\n}} {} '{tool}' {i} {} @({names}) ${remove}",
             include_str!("../wintools-link.ps1"), quote(&exe), quote(&preferred));
@@ -209,7 +210,7 @@ fn wt_sync_open_with(selected: WtSelection) -> Result<(), String> {
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}"), None, what)?;
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
         let caps = format!(r"SOFTWARE\WinRust\wintools\{tool}\Capabilities");
-        add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
+        add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), app.trim_start_matches("WinRust "))?;
         add(&format!(r"HKLM\{caps}"), Some("ApplicationDescription"), what)?;
         for e in exts {
             add(&format!(r"HKLM\{caps}\FileAssociations"), Some(&format!(".{e}")), prog)?;

@@ -59,7 +59,7 @@ fn links(hub: usize) -> &'static [Link] {
             (Part::Action("windowsinsider"), "\u{E716}", "Windows Insider Program", "Review your build and flight status and updates"),
         ],
         10 => &[
-            (Part::Title(SECURITY_PAGE), "\u{EA18}", "Rust Defender", "Virus and threat protection, firewall and device security"),
+            (Part::Title(SECURITY_PAGE), "\u{EA18}", "Defender", "Virus and threat protection, firewall and device security"),
             (Part::Title(36), "\u{E72E}", "App permissions", "Camera, microphone, location and other app permissions"),
         ],
         4 => &[

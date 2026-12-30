@@ -176,6 +176,27 @@ pub fn usable_position(pos: (i32, i32), width: i32, scale: f64) -> (i32, i32) {
 
 const TITLE: i32 = 32; // height of a title bar, logical pixels
 
+pub fn fit_initial_window(hwnd: HWND) {
+    unsafe {
+        let mut r = mem::zeroed();
+        let mut mi: MONITORINFO = mem::zeroed();
+        mi.cbSize = mem::size_of::<MONITORINFO>() as u32;
+        if IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut r) == 0
+            || GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return;
+        }
+        let area = mi.rcWork;
+        let w = (r.right - r.left).min(area.right - area.left);
+        let h = (r.bottom - r.top).min(area.bottom - area.top);
+        if w <= 0 || h <= 0 { return; }
+        let x = r.left.clamp(area.left, area.right - w);
+        let y = r.top.clamp(area.top, area.bottom - h);
+        if (x, y, w, h) != (r.left, r.top, r.right - r.left, r.bottom - r.top) {
+            SetWindowPos(hwnd, ptr::null_mut(), x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+    }
+}
+
 /// Is enough of the title bar on this monitor to drag the window by it? The three buttons at its right end take about 140 pixels.
 fn can_grab(title: &RECT, monitor: &RECT, scale: f64) -> bool {
     let w = title.right.min(monitor.right) - title.left.max(monitor.left);

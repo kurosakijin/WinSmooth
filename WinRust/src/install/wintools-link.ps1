@@ -15,7 +15,7 @@ foreach ($path in ($Names | Select-Object -Unique)) {
         [IO.File]::Delete($probe)
     }
     if (!$Remove) {
-        if ($path.Contains('WinRust') -and !(Test-Path -LiteralPath $Preferred)) {
+        if ($path -ne $Preferred -and !(Test-Path -LiteralPath $Preferred)) {
             [IO.File]::Move($path, $Preferred)
         }
         return

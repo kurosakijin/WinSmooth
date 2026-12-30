@@ -123,6 +123,17 @@ pub(super) unsafe fn hide_wpe_host() {
     }
 }
 
+pub(crate) unsafe fn close_wallpaper_hosts() {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    WPE_ADOPTED.set(0);
+    for raw in [WPE_WALL.replace(0), WPE_HOST.replace(0)] {
+        let hwnd = raw as HWND;
+        if !hwnd.is_null() && GetWindowThreadProcessId(hwnd, ptr::null_mut()) == GetCurrentThreadId() {
+            DestroyWindow(hwnd);
+        }
+    }
+}
+
 pub(super) unsafe fn ensure_wpe_pair() {
     let host = WPE_HOST.get() as HWND;
     let wall = WPE_WALL.get() as HWND;

@@ -274,7 +274,11 @@ impl Machine {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
-        // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
+        if on.shell && v == VK_ESCAPE && self.shift && !self.win && !self.alt
+            && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Native(vk, true)) };
+        }
+        // Ctrl+Esc is the standard Windows fallback for Start.
         if on.win && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {
             return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Win) };
         }
@@ -956,6 +960,9 @@ mod tests {
         // Ctrl+Shift+Esc stays Task Manager, and handing Win back to Windows leaves Ctrl+Esc alone.
         let v = run(&mut Machine::default(), &ALL, &[(CTRL, true), (VK_LSHIFT.0, true), (ESC, true), (ESC, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+        let v = run(&mut Machine::default(), &On { shell: true, ..ALL }, &[(CTRL, true), (VK_LSHIFT.0, true), (ESC, true), (ESC, true), (ESC, false)]);
+        assert_eq!(v[2].key, Some(Key::Native(ESC, true)));
+        assert!(v[3].key.is_none() && v[4].swallow);
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(CTRL, true), (ESC, true), (ESC, false), (CTRL, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

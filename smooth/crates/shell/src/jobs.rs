@@ -262,21 +262,22 @@ pub fn apps(link: &Link) {
         }
         let mut v = os::apps::installed();
         if crate::update::paired() {
+            os::apps::sync_programs(&mut v, &mut folders);
             let own_shell = os::util::rust_shell();
             if own_shell { os::viewers::integrate(&mut v, &mut folders); }
             for a in &mut v {
                 let target = a.target.to_ascii_lowercase();
                 if own_shell && a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    a.name = "Rust Explorer".into();
-                } else if target.ends_with(r"\winrust-files\rs-files.exe") && a.name == "WinRust Explorer" {
-                    a.name = "Rust Explorer (standalone)".into();
+                    a.name = "Explorer".into();
+                } else if target.ends_with(r"\winrust-files\rs-files.exe") && matches!(a.name.as_str(), "WinRust Explorer" | "WinSmooth Explorer") {
+                    a.name = "Explorer (standalone)".into();
                 } else if target.ends_with(r"\rust-settings\rust-settings.exe") {
-                    a.name = "Rust Control Panel".into();
+                    a.name = if a.name.contains("Defender") { "Defender" } else { "Control Panel" }.into();
                 } else if [r"\wintools\wintools.exe", r"\rust-settings\rust-settings.exe", r"\rust-shortcuts\rust-shortcuts.exe", r"\winrust-disk\wiztree.exe"]
                     .iter()
                     .any(|path| target.ends_with(path))
                 {
-                    a.name = a.name.replace("WinRust", "WinSmooth");
+                    a.name = a.name.trim_start_matches("WinRust ").trim_start_matches("WinSmooth ").to_owned();
                 }
             }
         }

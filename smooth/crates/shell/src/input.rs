@@ -1288,6 +1288,7 @@ impl App {
                     if !util::run("wt.exe", "", admin) && !admin { util::open("powershell.exe"); }
                 });
             }
+            VK_ESCAPE if shift => return self.act(Act::Url("taskmgr.exe".into()), self.keyboard()),
             VK_R if shift => return self.record_screen(),
             VK_S if shift => return self.screenshot(false),
             VK_G => return self.game_overlay(),

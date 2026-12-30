@@ -57,7 +57,7 @@ pub(super) fn time()->i64 { DISPLAY.get() }
 pub(super) fn strip(h:HWND){
     let g=geom();
     if g.full || winrust_common::media_library::visible() {return;}
-    let line=r(0,g.seek.top,i32::MAX/2,g.seek.bottom);
+    let line=r(0,g.seek.top,client(h).0,g.seek.bottom);
     unsafe { InvalidateRect(h,&line,0); }
 }
 

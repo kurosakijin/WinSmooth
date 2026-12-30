@@ -21,6 +21,8 @@ function Build([string]$dir, [string[]]$a) {
 }
 $built = @(Build $root '--workspace', '--exclude', 'plugin-launcher', '--exclude', 'topbar' # plugins before the launcher
     Build (Join-Path (Split-Path $root) 'smooth') '-p', 'smooth-shell', '--target-dir', (Join-Path $root 'target')
+    Build (Join-Path (Split-Path $root) 'apps\WinTube') @()
+    Build (Join-Path (Split-Path $root) 'apps\WinClean') @()
     Build "$root\plugins\rust-search" @()) # separate workspace (panic = unwind)
 & "$PSScriptRoot\media-runtime.ps1"
 # Validate every expected executable against this build before changing the payload.

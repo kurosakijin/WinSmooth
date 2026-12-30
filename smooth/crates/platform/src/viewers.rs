@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 const PHOTO: &str = r"photoview\photoview.exe";
 const PLAYER: &str = r"wintools\wintools.exe";
 const ENTRIES: [(&str, &str, &str); 3] = [
-    ("WinSmooth!Photos", "Photos", PHOTO),
-    ("WinSmooth!Music", "Music Player", PLAYER),
+    ("WinSmooth!Photos", "Photo Viewer", PHOTO),
+    ("WinSmooth!Music", "Player", PLAYER),
     ("WinSmooth!Video", "Video Player", PLAYER),
 ];
 
@@ -34,13 +34,29 @@ pub fn integrate(apps: &mut Vec<App>, tree: &mut StartFolders) {
         let target = exe.to_string_lossy().into_owned();
         let keep = |a: &App| {
             route(&a.id) != Some(path) && route(&a.target) != Some(path) &&
-            !(path == PHOTO && a.target.eq_ignore_ascii_case(&target)) && !(path == PLAYER && a.name == "WinRust Player")
+            !(path == PHOTO && a.target.eq_ignore_ascii_case(&target)) && !(path == PLAYER && matches!(a.name.as_str(), "WinRust Player" | "WinSmooth Player" | "Player") && !a.id.starts_with("WinSmooth!"))
         };
         if id != "WinSmooth!Video" {
             apps.retain(keep);
             for children in tree.values_mut() { children.retain(keep); }
         }
         apps.push(App { id: id.into(), name: name.into(), target, ..App::default() });
+    }
+}
+
+pub fn task_id(id: &str) -> Option<&'static str> {
+    if id.eq_ignore_ascii_case("WinRust.player") || id.eq_ignore_ascii_case("WinSmooth!Video")
+        || id.eq_ignore_ascii_case("WinSmooth!Music") { return Some("WinSmooth!Music"); }
+    if id.eq_ignore_ascii_case("WinSmooth!Photos") { return Some("WinSmooth!Photos"); }
+    None
+}
+
+pub fn window_id(class: &str, exe: &str) -> Option<&'static str> {
+    let path = exe.to_ascii_lowercase();
+    match class {
+        "wintools-player" if path.ends_with(r"\wintools\wintools.exe") => Some("WinSmooth!Music"),
+        "WinRustPhoto" if path.ends_with(r"\photoview\photoview.exe") => Some("WinSmooth!Photos"),
+        _ => None,
     }
 }
 
@@ -99,6 +115,14 @@ pub fn open(id: &str) -> Option<bool> {
     Some(cmd.args(arg).spawn().is_ok())
 }
 
+#[test]
+fn player_views_share_one_task_without_claiming_other_tools() {
+    let exe = r"C:\Program Files\wintools\wintools.exe";
+    assert_eq!(window_id("wintools-player", exe), task_id("WinSmooth!Video"));
+    assert_eq!(task_id("WinSmooth!Music"), task_id("WinRust.player"));
+    assert_eq!(window_id("wintools-notepad", exe), None);
+    assert_eq!(window_id("WinRustPhoto", r"C:\Program Files\photoview\photoview.exe"), Some("WinSmooth!Photos"));
+}
 #[test]
 fn exact_package_identity() {
     assert_eq!(route("Microsoft.Windows.Photos_8wekyb3d8bbwe!App"), Some(PHOTO));

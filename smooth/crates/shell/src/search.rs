@@ -133,7 +133,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let commands: [(&'static str, char, Act); 14] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
-        ("Rust Control Panel", g::APPS, Act::Open(What::Settings(Page::System))),
+        ("Control Panel", g::APPS, Act::Open(What::Settings(Page::System))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
         ("Restart", g::RESTART, Act::Session(Session::Restart)),
@@ -148,7 +148,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
-        if name == "Rust Control Panel" && !crate::update::paired() { continue; }
+        if name == "Control Panel" && !crate::update::paired() { continue; }
         if name == "Weather" && st.weather.is_none() {
             continue;
         }

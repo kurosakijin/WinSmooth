@@ -5,6 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
+    if matches!(op, Op::FileApp(_)) { return true; }
     if let Op::Preference(p) = op { return p.listed(); }
     if let Op::Appearance(setting) = op { return setting.listed(); }
     matches!(op, Op::Advanced(_) | Op::Recording(_) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset)
@@ -17,6 +18,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
         Op::Advanced(id) => id.choices(),
         Op::Recording(id) => recording::choices(id),
+        Op::FileApp(ext) => default_apps::choices(ext),
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Look(id) => look::choices(id),
         Op::Appearance(setting) => return setting.choices(),
@@ -71,6 +73,13 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
     if let Op::Appearance(setting) = op { return setting.apply(Some(i)); }
     if let Op::Advanced(id) = op {
         advanced::apply(id,i);
+        unsafe { refresh_page(hwnd) };
+        return;
+    }
+    if let Op::FileApp(ext) = op {
+        if i > 1 || !winrust_common::assoc::set_builtin(ext, i == 0) {
+            note("Could not save the Explorer default.".into());
+        }
         unsafe { refresh_page(hwnd) };
         return;
     }

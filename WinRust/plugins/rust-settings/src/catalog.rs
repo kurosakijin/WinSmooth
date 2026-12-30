@@ -154,7 +154,7 @@ pub(crate) fn rows(id: usize) -> Vec<Row> {
             head("AutoPlay"),
             toggle_row("Use AutoPlay for all media and devices", r"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", "DisableAutoplay", 0, 0),
             head("Removable drives"),
-            toggle_row("Open newly connected removable drives in Rust Explorer", r"Software\WinSmooth", "OpenRemovableDrives", 1, 0),
+            toggle_row("Open newly connected removable drives in Explorer", r"Software\WinSmooth", "OpenRemovableDrives", 1, 0),
         ],
         35 => {
             let mut out = vec![head("Fonts"), flag!("Smooth edges of screen fonts", SPI_GETFONTSMOOTHING, SPI_SETFONTSMOOTHING)];

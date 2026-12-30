@@ -183,6 +183,7 @@ fn main() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("RxNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(details::proc), hInstance: inst, lpszClassName: w("RxDetails").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
+        let mut desktop_hwnd = ptr::null_mut();
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);
             // the whole screen: it paints the wallpaper too; the icon list sits above the bar (desk_top / desk_bottom)
@@ -195,6 +196,8 @@ fn main() {
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
             let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            desktop_hwnd = d;
+            retire_exiting_desktop(d);
             if !d.is_null() && winrust_common::settings::rust_shell() { std::thread::spawn(session::recover); }
             ptr::null_mut()
         } else {
@@ -286,6 +289,12 @@ fn main() {
             if wndproc::dispatch_loop_key(&msg, list) { continue; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+        if desktop {
+            desk::close_wallpaper_hosts();
+            if !desktop_hwnd.is_null() && IsWindow(desktop_hwnd) != 0 {
+                DestroyWindow(desktop_hwnd);
+            }
         }
     }
     undo::wait_for_deletes();

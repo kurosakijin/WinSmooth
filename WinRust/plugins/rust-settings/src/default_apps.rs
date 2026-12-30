@@ -1,9 +1,12 @@
-//! rust-settings: the Default apps page. Windows lets only the user change a default, so this page reads the current
-//! handlers (UserChoiceLatest/UserChoice for each extension, and the Image File Execution Options redirects of wintools)
-//! and opens Windows Settings on the app's own page, where one click makes it the default.
+//! Explorer defaults live in WinSmooth's user preferences. Windows associations are read-only here.
 
 use super::*;
 use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, WT_REPLACES, WT_TYPES};
+use winrust_common::media_formats::{AUDIO, VIDEO};
+
+const MEDIA: [(&str, &[&str]); 4] = [
+    ("Music", AUDIO), ("Videos", VIDEO), ("Photos", &PV_EXTS), ("Playlists", &["m3u", "m3u8"]),
+];
 
 /// True when `rel` is a file under Program Files, where the installer puts our tools.
 fn installed(rel: &str) -> bool {
@@ -13,7 +16,9 @@ fn installed(rel: &str) -> bool {
 /// The ProgId the user picked for a type: UserChoiceLatest on newer Windows 11, else UserChoice.
 fn choice(ext: &str) -> Option<String> {
     let base = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
-    sys::string(HKEY_CURRENT_USER, &format!(r"{base}\UserChoiceLatest"), "ProgId").or_else(|| sys::string(HKEY_CURRENT_USER, &format!(r"{base}\UserChoice"), "ProgId"))
+    [r"UserChoiceLatest\ProgId", "UserChoiceLatest", "UserChoice"].iter().find_map(|sub| {
+        sys::string(HKEY_CURRENT_USER, &format!(r"{base}\{sub}"), "ProgId").filter(|s| !s.is_empty())
+    })
 }
 
 /// The Debugger value of a program redirected through Image File Execution Options.
@@ -56,91 +61,124 @@ fn status_text(installed: bool, ours: usize, total: usize) -> String {
     }
 }
 
-/// The display name of a handler; its registered name stays the same in every language.
 fn app_label(app: &str) -> String {
     match app {
-        "WinRust Notepad" => t!("Блокнот WinSmooth", "WinSmooth Notepad", ar: "مفكرة WinSmooth", ja: "WinSmooth メモ帳", pt: "WinSmooth Bloco de Notas", zh: "WinSmooth 记事本", es: "WinSmooth Bloc de notas", de: "WinSmooth Editor", fr: "WinSmooth Bloc-notes", tr: "WinSmooth Not Defteri", tw: "WinSmooth 記事本", ko: "WinSmooth 메모장", uk: "Блокнот WinSmooth", pl: "Notatnik WinSmooth").into(),
-        "WinRust Player" => t!("Плеер WinSmooth", "WinSmooth Player", ar: "مشغّل WinSmooth", ja: "WinSmooth プレーヤー", pt: "WinSmooth Reprodutor de Mídia", zh: "WinSmooth 媒体播放器", es: "WinSmooth Reproductor multimedia", de: "WinSmooth Medienwiedergabe", fr: "WinSmooth Lecteur multimédia", tr: "WinSmooth Medya Oynatıcı", tw: "WinSmooth 媒體播放器", ko: "WinSmooth 미디어 플레이어", uk: "Плеєр WinSmooth", pl: "Odtwarzacz WinSmooth").into(),
-        "WinRust Photo Viewer" => t!("Просмотр фотографий WinSmooth", "WinSmooth Photo Viewer", ar: "عارض صور WinSmooth", ja: "WinSmooth フォト ビューアー", pt: "WinSmooth Visualizador de Fotos", zh: "WinSmooth 照片查看器", es: "WinSmooth Visor de fotos", de: "WinSmooth Fotoanzeige", fr: "WinSmooth Visionneuse de photos", tr: "WinSmooth Fotoğraf Görüntüleyici", tw: "WinSmooth 相片檢視器", ko: "WinSmooth 사진 뷰어", uk: "Перегляд фотографій WinSmooth", pl: "Przeglądarka zdjęć WinSmooth").into(),
+        "WinRust Notepad" | "WinSmooth Notepad" => "Notepad".into(),
+        "WinRust Player" | "WinSmooth Player" => "Player".into(),
+        "WinRust Photo Viewer" | "WinSmooth Photo Viewer" => "Photo Viewer".into(),
         other => other.to_string(),
     }
 }
 
-pub(super) unsafe fn open(_hwnd: HWND, app: &str) {
-    let uri = winrust_common::settings::default_apps_uri(app);
-    std::thread::spawn(move || {
-        if !sys::launch_uri(&uri) { note("Windows could not open the default app consent screen.".into()); }
-    });
+fn local_label(ext: &str) -> Option<String> {
+    let tool = winrust_common::assoc::file_tool(ext)?;
+    if tool == "photoview" {
+        return installed(r"photoview\photoview.exe").then(|| app_label(PV_APP));
+    }
+    if !installed(r"wintools\wintools.exe") || !winrust_common::wintools::load_installed().has_id(tool) { return None; }
+    WT_TYPES.iter().find(|t| t.2 == tool).map(|t| app_label(t.1))
+}
+
+pub(super) fn choices(ext: &str) -> (Vec<String>, Option<usize>) {
+    let Some(local) = local_label(ext) else { return (Vec::new(), None) };
+    let system = windows_handler(ext);
+    let system = if system == "No default" { "Ask Windows".into() } else { format!("Windows default · {system}") };
+    (vec![local, system], Some(usize::from(!winrust_common::assoc::builtin_enabled(ext))))
+}
+
+pub(super) fn current(ext: &str) -> String {
+    if winrust_common::assoc::builtin_enabled(ext) {
+        if let Some(label) = local_label(ext) { return label; }
+    }
+    windows_handler(ext)
+}
+
+fn friendly_name(raw: &str, ext: &str) -> String {
+    let name = raw.trim().trim_matches('"').rsplit(['\\', '/']).next().unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    match lower.as_str() {
+        "notepad.exe" => "Notepad".into(),
+        "calc.exe" => "Calculator".into(),
+        "regedit.exe" => "Registry Editor".into(),
+        "mmc.exe" => "Microsoft Management Console".into(),
+        "wmplayer.exe" => "Windows Media Player".into(),
+        "photoview.exe" | "winrustphoto" => app_label(PV_APP),
+        "winrustmedia" => app_label("WinRust Player"),
+        "winrusttext" => app_label("WinRust Notepad"),
+        "wintools.exe" | "wintools" => WT_TYPES.iter().find(|t| t.4.contains(&ext))
+            .map_or_else(|| "WinSmooth".into(), |t| app_label(t.1)),
+        "" | "pick an app" | "openwith.exe" => "No default".into(),
+        _ if lower.starts_with("appx") => other_app(),
+        _ if lower.ends_with(".exe") => name[..name.len()-4].into(),
+        _ => app_label(name),
+    }
+}
+
+fn windows_handler(ext: &str) -> String {
+    use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW};
+    let key = format!(".{ext}");
+    let mut data = [0u16;512];
+    let mut n = data.len() as u32;
+    let result = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, wide(&key).as_ptr(), null(), data.as_mut_ptr(), &mut n) };
+    let name = if result == 0 && n > 1 && n <= data.len() as u32 {
+        String::from_utf16_lossy(&data[..n as usize-1])
+    } else { choice(ext).unwrap_or_default() };
+    friendly_name(&name, ext)
+}
+
+fn type_rows(handler: impl Fn(&str) -> String) -> Vec<Row> {
+    let mut types = vec!["pdf","html","htm","xml","zip","7z","rar","csv","doc","docx","xls","xlsx","pptx","json","md","log","svg"];
+    let text = WT_TYPES[0].4;
+    types.retain(|e| !text.contains(e));
+    types.sort_unstable();
+    types.dedup();
+    let mut rows = vec![catalog::link("Default apps", "Choose which app opens each file in Explorer", DEFAULT_APPS_PAGE)];
+    for (title, group) in MEDIA.into_iter().chain([("Text files", text), ("Other file types", types.as_slice())]) {
+        rows.push(Row::Header(title.into()));
+        rows.extend(group.iter().map(|&ext| {
+            if winrust_common::assoc::file_tool(ext).is_some() {
+                Row::Cycle(format!(".{ext}"), String::new, Op::FileApp(ext))
+            } else {
+                Row::Info(format!(".{ext}"), handler(ext))
+            }
+        }));
+    }
+    rows
 }
 
 pub(super) fn types() -> Vec<Row> {
-    use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW};
-    let mut types = vec!["pdf","html","htm","xml","zip","7z","rar","csv","doc","docx","xls","xlsx","pptx","json","md","log","svg"];
-    for (_,_,_,_,exts) in WT_TYPES { types.extend_from_slice(exts); }
-    types.extend_from_slice(&PV_EXTS);
-    types.sort_unstable();
-    types.dedup();
-    let mut rows = vec![catalog::link("Default apps", "Windows confirmation required to change defaults", DEFAULT_APPS_PAGE)];
-    for ext in types {
-        let key = format!(".{ext}");
-        let mut data = [0u16;512];
-        let mut n = data.len() as u32;
-        let result = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, wide(&key).as_ptr(), null(), data.as_mut_ptr(), &mut n) };
-        let name = if result == 0 && n > 1 && n <= data.len() as u32 {
-            String::from_utf16_lossy(&data[..n as usize-1])
-        } else { choice(ext).unwrap_or_else(|| "No default".into()) };
-        rows.push(Row::Info(key, name));
-    }
-    rows
+    type_rows(windows_handler)
 }
 
 /// Every handler goes to the group it needs: needing setup first, then not installed, then already done.
 pub(super) fn rows() -> Vec<Row> {
     let wt = installed(r"wintools\wintools.exe"); // WinRust Notepad, WinRust Player and the redirects
     let pv = installed(r"photoview\photoview.exe");
-    let (mut todo, mut missing, mut good): (Vec<Row>, Vec<Row>, Vec<Row>) = (vec![], vec![], vec![]);
-    let item = |label: String, status: String, app: Option<&'static str>, done: bool| match app {
-        Some(a) => Row::Item(label, status, Cmd::DefaultApps(a.to_string(), done)),
-        None => Row::State(label, status, if done { Tone::Good } else { Tone::Todo }),
-    };
-    let mut add = |label: String, status: String, is_installed: bool, done: bool, app: Option<&'static str>| {
-        if !is_installed {
-            missing.push(Row::State(label, status, Tone::Off));
-        } else if done {
-            good.push(item(label, status, app, true));
-        } else {
-            todo.push(item(label, status, app, false));
-        }
-    };
-    let handlers = WT_TYPES.iter().map(|&(prog, app, _, _, exts)| (prog, app, wt, exts)).chain([(PV_PROG, PV_APP, pv, &PV_EXTS[..])]);
+    let enabled = winrust_common::wintools::load_installed();
+    let mut rows = vec![Row::Header("Open files in Explorer".into())];
+    for (title, exts) in MEDIA.into_iter().chain([("Text files", WT_TYPES[0].4)]) {
+        let count = exts.iter().filter(|e| winrust_common::assoc::builtin_enabled(e)).count();
+        let value = match local_label(exts[0]) {
+            Some(label) if count == exts.len() => label,
+            Some(_) if count > 0 => "Multiple apps".into(),
+            _ => "Windows default".into(),
+        };
+        rows.push(Row::Item(format!("{title}  ·  {} types", exts.len()), value, Cmd::FileTypes(title)));
+    }
+    rows.push(catalog::link("Defaults by file type", "All file types", 39));
+    rows.push(Row::Header("Windows defaults".into()));
+    let handlers = WT_TYPES.iter().map(|&(prog, app, tool, _, exts)| (prog, app, wt && enabled.has_id(tool), exts)).chain([(PV_PROG, PV_APP, pv, &PV_EXTS[..])]);
     for (prog, app, is_installed, exts) in handlers {
         let ours = exts.iter().filter(|e| is_ours(prog, choice(e).as_deref())).count();
-        add(app_label(app), status_text(is_installed, ours, exts.len()), is_installed, ours == exts.len(), Some(app));
+        let status = status_text(is_installed, ours, exts.len());
+        let group = match app { PV_APP => "Photos", "WinRust Player" => "Music", _ => "Text files" };
+        rows.push(Row::Item(app_label(app), status, Cmd::FileTypes(group)));
     }
+    rows.push(Row::Header("Windows tools".into()));
     for exe in WT_REPLACES {
         let done = redirected(debugger(exe).as_deref());
         let status = if !wt { not_installed() } else if done { default_text() } else { other_app() };
-        add(exe.to_string(), status, wt, done, None);
-    }
-    let mut rows = vec![
-        catalog::link("Defaults by file type", "View current file associations", 39),
-        Row::Header("Choose an app to change its defaults in Windows Settings".into()),
-        Row::Header(t!("В списке приложений выбирайте", "In the app list, choose", ja: "アプリの一覧で選ぶもの", pt: "Na lista de aplicativos, escolha", zh: "在应用列表中选择", es: "En la lista de aplicaciones, elige", de: "In der App-Liste auswählen", fr: "Dans la liste des applications, choisissez", tr: "Uygulama listesinde seçin", tw: "在應用程式清單中選擇", ko: "앱 목록에서 선택", uk: "У списку програм вибирайте", pl: "Na liście aplikacji wybierz").into()),
-        Row::Info(app_label("WinRust Notepad"), "wintools.exe".into()),
-        Row::Info(app_label("WinRust Player"), "wintools.exe".into()),
-        Row::Info(app_label(PV_APP), "photoview.exe".into()),
-    ];
-    if !todo.is_empty() {
-        rows.push(Row::Header(tf!("Требуется настроить: {}", "Needs setup: {}", ar: "يحتاج إلى إعداد: {}", ja: "要設定: {}", pt: "Precisa de configuração: {}", zh: "需要设置：{}", es: "Falta configurar: {}", de: "Einrichtung nötig: {}", fr: "À configurer\u{00a0}: {}", tr: "Ayarlanması gereken: {}", tw: "需要設定：{}", ko: "설정 필요: {}", uk: "Потрібно налаштувати: {}", pl: "Do skonfigurowania: {}", todo.len())));
-        rows.extend(todo);
-    }
-    if !missing.is_empty() {
-        rows.push(Row::Header(tf!("Не установлено: {}", "Not installed: {}", ar: "غير مثبت: {}", ja: "未インストール: {}", pt: "Não instalados: {}", zh: "未安装：{}", es: "No instalados: {}", de: "Nicht installiert: {}", fr: "Non installés\u{00a0}: {}", tr: "Yüklenmeyenler: {}", tw: "尚未安裝：{}", ko: "설치되지 않음: {}", uk: "Не встановлено: {}", pl: "Nie zainstalowano: {}", missing.len())));
-        rows.extend(missing);
-    }
-    if !good.is_empty() {
-        rows.push(Row::Header(tf!("Уже настроено: {}", "Set up: {}", ar: "الإعداد: {}", ja: "設定済み: {}", pt: "Configurados: {}", zh: "已设置：{}", es: "Configurados: {}", de: "Eingerichtet: {}", fr: "Configurés\u{00a0}: {}", tr: "Ayarlanmış: {}", tw: "已設定：{}", ko: "설정됨: {}", uk: "Уже налаштовано: {}", pl: "Skonfigurowano: {}", good.len())));
-        rows.extend(good);
+        rows.push(Row::State(friendly_name(exe, ""), status, if !wt { Tone::Off } else if done { Tone::Good } else { Tone::Todo }));
     }
     rows
 }
@@ -148,6 +186,42 @@ pub(super) fn rows() -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_media_type_has_one_row_in_its_section() {
+        let rows = type_rows(|_| String::new());
+        let mut section = "";
+        let mut seen = std::collections::HashSet::new();
+        for row in &rows {
+            match row {
+                Row::Header(title) => section = title,
+                Row::Info(key, _) | Row::Cycle(key, _, Op::FileApp(_)) => {
+                    let ext = key.strip_prefix('.').unwrap();
+                    assert!(seen.insert(ext), "{ext}");
+                    if let Some((title, _)) = MEDIA.iter().find(|(_, types)| types.contains(&ext)) {
+                        assert_eq!(section, *title);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for ext in WT_TYPES.iter().flat_map(|t| t.4).chain(&PV_EXTS) {
+            assert!(seen.contains(ext), "{ext}");
+        }
+        assert!(seen.contains("pdf"));
+    }
+
+    #[test]
+    fn app_names_hide_executables_and_distinguish_shared_tools() {
+        for exe in WT_REPLACES {
+            assert!(!friendly_name(exe, "").contains(".exe"));
+        }
+        assert_eq!(friendly_name(r"Applications\WINTOOLS.EXE", "mp3"), app_label("WinRust Player"));
+        assert_eq!(friendly_name("wintools.exe", "txt"), app_label("WinRust Notepad"));
+        assert_eq!(friendly_name("photoview.exe", "jpg"), app_label(PV_APP));
+        assert_eq!(friendly_name(r"C:\Apps\Other.EXE", "pdf"), "Other");
+        assert_eq!(friendly_name("Pick an app", "m3u8"), "No default");
+    }
 
     #[test]
     fn choice_matches_our_progid_in_any_case() {

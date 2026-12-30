@@ -1436,7 +1436,7 @@ impl App {
     }
 
     pub fn refresh_apps(&mut self) {
-        if self.apps_at.is_none_or(|t| t.elapsed().as_secs() > 600) {
+        if self.apps_at.is_none_or(|t| t.elapsed().as_secs() > 30) {
             self.apps_at = Some(Instant::now());
             jobs::apps(&self.link);
         }
@@ -1544,6 +1544,11 @@ impl App {
                 owner.insert(w.hwnd,id.clone());
                 continue;
             }
+            if let Some(media) = os::viewers::task_id(&w.aumid) {
+                let pinned = st.pins().iter().find(|p| os::viewers::task_id(p) == Some(media));
+                owner.insert(w.hwnd, pinned.cloned().unwrap_or_else(|| media.to_owned()));
+                continue;
+            }
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
@@ -1558,6 +1563,8 @@ impl App {
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let mut pins = st.pins().to_vec();
+        let mut media = std::collections::HashSet::new();
+        pins.retain(|id| os::viewers::task_id(id).is_none_or(|key| media.insert(key)));
         let mut first_game=true;
         pins.retain(|id| !smooth_core::tasks::cs2_identity(id,id) || std::mem::take(&mut first_game));
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {

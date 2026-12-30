@@ -141,9 +141,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::WINDOW, "Terminal (Admin)", Act::Shortcut(0x41)),
             None,
             i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
-            i(g::APPS, "Rust Control Panel", Act::Open(What::Settings(Page::System))),
+            i(g::APPS, "Control Panel", Act::Open(What::Settings(Page::System))),
             i(g::SETTINGS, tr("Settings"), Act::Shortcut(0x49)),
-            i(g::FOLDER, "Rust Explorer", Act::Shortcut(0x45)),
+            i(g::FOLDER, "Explorer", Act::Shortcut(0x45)),
             i(g::APPS, tr("Search"), Act::Open(What::Start)),
             i(g::WINDOW, tr("Run"), Act::Shortcut(0x52)),
             None,
@@ -162,7 +162,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 if smooth_platform::util::rust_shell() {
-                    i(g::APPS, "Rust Explorer", Act::RestartExplorer)
+                    i(g::APPS, "Explorer", Act::RestartExplorer)
                 } else {
                     i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer)
                 },

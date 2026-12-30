@@ -23,3 +23,19 @@ pub const WT_TYPES: [(&str, &str, &str, &str, &[&str]); 2] = [
 pub const PV_EXTS: [&str; 11] = ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"];
 pub const PV_PROG: &str = "WinRustPhoto";
 pub const PV_APP: &str = "WinRust Photo Viewer";
+
+const ROUTES: &str = r"HKCU\Software\WinSmooth\FileTypes";
+
+pub fn file_tool(ext: &str) -> Option<&'static str> {
+    if PV_EXTS.contains(&ext) { return Some("photoview"); }
+    WT_TYPES.iter().find(|t| t.4.contains(&ext)).map(|t| t.2)
+}
+
+pub fn builtin_enabled(ext: &str) -> bool {
+    let Some(tool) = file_tool(ext) else { return false };
+    crate::reg::get_dword(ROUTES, ext).map_or(tool != "notepad", |n| n == 1)
+}
+
+pub fn set_builtin(ext: &str, enabled: bool) -> bool {
+    file_tool(ext).is_some() && crate::reg::set_dword(ROUTES, ext, u32::from(enabled))
+}

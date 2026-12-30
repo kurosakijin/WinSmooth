@@ -24,7 +24,7 @@ pub fn run() {
     keep_focus(h);
     set_mode(h, last::mode());
     let ctrl = |k: u8, id| (true, k as u16, id);
-    crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13)]);
+    crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13), ctrl(b'C', 16)]);
 }
 
 /// The new sum when `s` is the result `r` with a number, a bracket or a function typed after it; an operator goes on with the result.

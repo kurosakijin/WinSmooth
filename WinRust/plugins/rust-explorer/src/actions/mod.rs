@@ -28,7 +28,11 @@ pub(crate) fn media_tool(p: &Path) -> Option<&'static str> {
 }
 
 pub(super) fn open_media(p: &Path) -> bool {
-    let Some(name) = media_tool(p) else { return false };
+    use winrust_common::assoc::{builtin_enabled, file_tool};
+    let Some(ext) = p.extension().and_then(|x| x.to_str()).map(str::to_ascii_lowercase) else { return false };
+    let Some(handler) = file_tool(&ext) else { return false };
+    if !builtin_enabled(&ext) { return false; }
+    let name = if handler == "photoview" { "photoview" } else { "wintools" };
     if winrust_common::media_formats::matches(p,&["ts","mod"]) {
         use std::io::Read;
         let mut header=[0u8;1024];
@@ -37,7 +41,10 @@ pub(super) fn open_media(p: &Path) -> bool {
     }
     let Some(exe) = tool(name) else { return false };
     let mut cmd = std::process::Command::new(exe);
-    if name == "wintools" { cmd.arg("player"); }
+    if name == "wintools" {
+        if !winrust_common::wintools::load_installed().has_id(handler) { return false; }
+        cmd.arg(handler);
+    }
     cmd.arg(p).spawn().is_ok()
 }
 
@@ -191,7 +198,7 @@ pub(super) fn warn(h: HWND, text: &str) {
     let item = path.file_name().map(|name| name.to_string_lossy().into_owned());
     let heading = item.unwrap_or_else(|| t!("Не удалось завершить операцию", "Couldn’t complete this action").into());
     ask(h, &DialogSpec {
-        title: "Rust Explorer".into(), brand: "Rust Explorer".into(), heading, body: body.into(),
+        title: "Explorer".into(), brand: "Explorer".into(), heading, body: body.into(),
         bullets: path.parent().map(|dir| dir.display().to_string()).into_iter().collect(),
         icon: "\u{E7BA}", icon_tone: Tone::Warn, layout: ButtonLayout::Row, default_id: BTN_PRIMARY,
         buttons: vec![DialogButton::new(BTN_PRIMARY, "OK", Some(Tone::Accent))],

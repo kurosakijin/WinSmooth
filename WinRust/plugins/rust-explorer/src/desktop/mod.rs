@@ -284,9 +284,35 @@ pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
     {
         return None;
     }
-    claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
-        FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
-    })
+    // Older builds could retain the legacy mutex after their last desktop window closed.
+    let guard = claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop-v2")?;
+    let previous = unsafe { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) };
+    if !previous.is_null() && !exiting_desktop(previous) { return None; }
+    Some(guard)
+}
+
+fn exiting_desktop(hwnd: HWND) -> bool {
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let mut pid = 0;
+        if GetWindowThreadProcessId(hwnd, &mut pid) == 0 { return false; }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() { return false; }
+        let mut code = 259; // STILL_ACTIVE
+        let exiting = GetExitCodeProcess(process, &mut code) != 0 && code != 259;
+        CloseHandle(process);
+        exiting
+    }
+}
+
+pub(super) fn retire_exiting_desktop(current: HWND) {
+    if current.is_null() { return; }
+    unsafe {
+        let previous = FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr());
+        if !previous.is_null() && previous != current && exiting_desktop(previous) {
+            ShowWindowAsync(previous, SW_HIDE);
+        }
+    }
 }
 
 fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {

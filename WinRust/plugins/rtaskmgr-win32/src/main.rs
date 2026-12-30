@@ -193,6 +193,7 @@ fn main() {
         .unwrap();
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)
     if let Some(h) = win.handle.hwnd() {
+        single::fit_initial_window(h);
         single::mark_window(h);
     }
     let fonts = Fonts::new(scale);

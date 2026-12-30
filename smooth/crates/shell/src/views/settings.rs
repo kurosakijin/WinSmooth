@@ -215,7 +215,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("Windows");
             if crate::update::paired() {
-                l.button("Rust Control Panel", "Windows, devices, applications and desktop", "Open", Act::Open(What::Settings(Page::System)));
+                l.button("Control Panel", "Windows, devices, applications and desktop", "Open", Act::Open(What::Settings(Page::System)));
             } else {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
                 l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
