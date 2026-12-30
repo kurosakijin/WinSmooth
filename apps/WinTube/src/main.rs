@@ -126,22 +126,32 @@ fn main() {
     if !display::relaunched() && links::forward_to_running(&arg) {
         return;
     }
-    store::init();
-    api::web::sweep_cookie_files();
-    if store::settings_snapshot().start_with_windows {
-        store::sync_autostart();
+    #[cfg(not(windows))]
+    {
+        store::init();
+        api::web::sweep_cookie_files();
+        if store::settings_snapshot().start_with_windows {
+            store::sync_autostart();
+        }
+        display::choose();
     }
-    perf::mark("store");
-    display::choose();
-    perf::mark("display");
+    #[cfg(windows)]
+    let prepare = std::thread::spawn(|| {
+        let incoming = links::listen();
+        store::init();
+        perf::mark("store ready");
+        incoming
+    });
+    #[cfg(not(windows))]
     let incoming = links::listen();
-    perf::mark("links");
     gpui_kit::application()
         .with_assets(assets::Assets)
         .with_http_client(ui::UreqHttp::new())
         .run(|cx: &mut App| {
             perf::mark("gpui running");
             gpui_kit::init(cx);
+            #[cfg(windows)]
+            let incoming = prepare.join().expect("WinTube profile initialization failed");
             i18n::apply_component_locale();
             perf::mark("gpui_kit init");
             player::preview::init(cx);
@@ -179,15 +189,26 @@ fn main() {
             gpui_kit::open_window(opts, cx, |window, cx| {
                 ui::apply_theme(Some(window), cx);
                 #[cfg(windows)]
-                media_controls::init(window, cx);
+                window.on_next_frame(|window, cx| {
+                    media_controls::init(window, cx);
+                    taskbar_progress::init(window, cx);
+                });
                 #[cfg(target_os = "linux")]
                 mpris::init(cx);
+                #[cfg(not(windows))]
                 taskbar_progress::init(window, cx);
                 let app = cx.new(|cx| ui::app::AppView::new(window, cx));
                 cx.new(|_| ui::app::Shell::new(app))
             })
             .expect("failed to open window");
             perf::mark("window open");
+            #[cfg(windows)]
+            std::thread::spawn(|| {
+                api::web::sweep_cookie_files();
+                if store::settings_snapshot().start_with_windows {
+                    store::sync_autostart();
+                }
+            });
             ui::app_icon::apply(cx);
             if std::env::var_os("STREAMTUBE_DATA_DIR").is_none() { links::register_scheme(); }
             perf::mark("icon");

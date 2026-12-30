@@ -79,14 +79,14 @@ fn cached_home() -> Option<Vec<Item>> {
     if crate::incognito::active() {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_str(&store::kv_get("home_cache")?).ok()?;
+    let mut v: serde_json::Value = serde_json::from_str(&store::kv_get("home_cache")?).ok()?;
     if v.get("version").and_then(serde_json::Value::as_i64) != Some(CACHE_VERSION)
         || v.get("source")?.as_str()? != feed_source()
         || crate::api::json::now() - v.get("at")?.as_i64()? > 3 * 24 * 3600
     {
         return None;
     }
-    let items: Vec<Item> = serde_json::from_value(v.get("items")?.clone()).ok()?;
+    let items: Vec<Item> = serde_json::from_value(v.get_mut("items")?.take()).ok()?;
     (!items.is_empty()).then_some(items)
 }
 
