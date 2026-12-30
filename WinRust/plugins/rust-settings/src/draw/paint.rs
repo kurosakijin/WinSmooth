@@ -152,7 +152,11 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> 
             } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
                 topbar_opts::paint_home(mem, a, &t, cw, ch, scroll, &mut ink);
             } else {
-                paint_rows(mem, a, t, view, scroll, hover, &mut ink);
+                if a.page == ABOUT_PAGE {
+                    about::paint(mem, a, &t, cw, scroll, &mut ink);
+                } else {
+                    paint_rows(mem, a, t, view, scroll, hover, &mut ink);
+                }
             }
             keys::paint(mem, a, &t, cw, scroll);
             RestoreDC(mem, saved);
@@ -230,12 +234,13 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
             else if a.page == APPS_PAGE && name == "Apps" { "Installed apps" }
             else if a.page == 17 { "Date & time" }
             else { &name };
-        let parent = sidebar::CATEGORIES[a.hub].0;
+        let defender=!a.home && a.page==SECURITY_PAGE && !security::is_home();
+        let parent = if defender {"Rust Defender"} else {sidebar::CATEGORIES[a.hub].0};
         let y = RECT { left: l, top: p(53), right, bottom: p(96) };
         let measure = |s: &str| text_width(mem, a.fonts[1], s) * 27 / 25 + p(12);
         let width = measure(parent);
         if !a.home && parent != title && (sidebar::has_overview(a.hub) || sidebar::CATEGORIES[a.hub].3 != a.page)
-            && width + p(28) + measure(title).min(p(150)) <= right - l {
+            && width + p(28) + measure(title).min(p(if defender {425} else {150})) <= right - l {
             let link = RECT { right: l + width, ..y };
             a.breadcrumb.set(Some(link));
             let hover = a.nav_hover == Some(sidebar::Nav::Parent);

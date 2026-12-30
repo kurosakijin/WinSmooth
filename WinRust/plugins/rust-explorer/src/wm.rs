@@ -58,6 +58,8 @@ pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
 pub(crate) const WM_SHOW_DESKTOP: u32 = WM_APP + 59; // Smooth Win+D and Show desktop
+pub(crate) const WM_CHOOSE_APP: u32 = WM_APP + 61;
+pub(crate) const CHOOSE_APP: Msg<std::path::PathBuf> = Msg::new(WM_CHOOSE_APP);
 pub(crate) const WM_DESKTOP_TOGGLED: u32 = WM_APP + 60;
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
@@ -290,6 +292,7 @@ mod tests {
             ("WM_THUMB", WM_THUMB),
             ("WM_NAV", WM_NAV),
             ("WM_UI", WM_UI),
+            ("WM_CHOOSE_APP", WM_CHOOSE_APP),
             ("WM_JOB", WM_JOB),
             ("WM_SHELL_SELECT", WM_SHELL_SELECT),
             ("WM_SIZE_WATCH", WM_SIZE_WATCH),

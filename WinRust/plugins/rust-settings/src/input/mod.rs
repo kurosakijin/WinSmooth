@@ -42,6 +42,9 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 return Some(Act::Home);
             }
         }
+        if a.page == ABOUT_PAGE {
+            return about::hit(a, cw, x, y).map(Act::About);
+        }
         if a.page == SECURITY_PAGE && security::is_home() {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
         }
@@ -120,6 +123,7 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
 /// The rows that act on a click (the others open a list, see `choose`).
 pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     match op {
+        Op::Advanced(id) => advanced::toggle(id),
         Op::Preference(p) => p.apply(None),
         Op::Gallery => look::gallery(None),
         // Outside Normal the theme picker is unavailable. Lead straight to the matching style.
@@ -164,7 +168,6 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
         Op::DeskColor => wall::pick_color(_hwnd),
         Op::WallpaperLink => wall::link::start(_hwnd),
-        Op::FwDomain | Op::FwPrivate | Op::FwPublic | Op::SmartScreen | Op::EdgeSmartScreen | Op::EdgePua | Op::MemoryIntegrity => security::toggle(op),
         Op::HotName => unsafe { open_prompt(_hwnd, Prompt::HotName) },
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },

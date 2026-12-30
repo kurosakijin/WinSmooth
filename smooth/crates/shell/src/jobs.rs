@@ -24,6 +24,9 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub enum Msg {
     Key(os::keys::Key),
     SnipFailed,
+    RecordingFailed,
+    GameRecorded(Result<String, &'static str>),
+    GameShot(Option<std::path::PathBuf>),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
@@ -35,7 +38,7 @@ pub enum Msg {
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>, Option<Option<f32>>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -69,6 +72,7 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    DesktopPicture(usize, u64, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -198,6 +202,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 
 #[derive(Clone, Copy)]
 pub struct StatsAsk {
+    pub gaming: bool,
     pub disks: bool,
     pub disk_activity: bool,
     pub top: Option<bool>,
@@ -210,10 +215,20 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
         let mut last: Option<std::time::Instant> = None;
-        while let Ok(mut ask) = rx.recv() {
+        let mut gpu = None;
+        loop {
+            let mut ask = match rx.recv_timeout(if gpu.is_some() {
+                std::time::Duration::from_secs(3)
+            } else { std::time::Duration::from_secs(86400) }) {
+                Ok(ask) => ask,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => { gpu = None; continue; }
+                Err(_) => break,
+            };
             while let Ok(next) = rx.try_recv() {
                 ask = next;
             }
+            if !ask.gaming { gpu = None; }
+            else if gpu.is_none() { gpu = crate::benchmark::Gpu::open(); }
             if last.is_none_or(|time| time.elapsed().as_secs() >= 4) {
                 s.sample(false, false);
                 std::thread::sleep(std::time::Duration::from_millis(200));
@@ -227,7 +242,8 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                     None
                 }
             };
-            link.send(Msg::Stats(now, list));
+            let usage = ask.gaming.then(|| gpu.as_mut().and_then(|g| g.read()));
+            link.send(Msg::Stats(now, list, usage));
         }
     });
     tx
@@ -247,6 +263,7 @@ pub fn apps(link: &Link) {
         let mut v = os::apps::installed();
         if crate::update::paired() {
             let own_shell = os::util::rust_shell();
+            if own_shell { os::viewers::integrate(&mut v, &mut folders); }
             for a in &mut v {
                 let target = a.target.to_ascii_lowercase();
                 if own_shell && a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {

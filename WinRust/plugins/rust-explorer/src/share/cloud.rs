@@ -42,7 +42,7 @@ fn clsid(text: &str) -> Option<u128> {
 }
 
 /// The name of the program that syncs `root`, while it runs: a closed one has no window to show.
-fn running(root: &Path) -> Option<String> {
+pub(crate) fn running(root: &Path) -> Option<String> {
     type Info = unsafe extern "system" fn(*const u16, i32, *mut c_void, u32, *mut u32) -> i32; // CfGetSyncRootInfoByPath
     static INFO: OnceLock<Option<Info>> = OnceLock::new();
     let info = (*INFO.get_or_init(|| unsafe {

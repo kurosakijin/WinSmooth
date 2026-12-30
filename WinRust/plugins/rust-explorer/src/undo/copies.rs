@@ -93,7 +93,6 @@ impl Tracker {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn capture(pairs: Vec<(PathBuf, PathBuf)>, running: impl Fn() -> bool) -> Vec<CopyRecord> {
     pairs.into_iter().map(|(src, dst)| {
         let stamp = snapshot(&dst, &running);
@@ -102,6 +101,17 @@ pub(crate) fn capture(pairs: Vec<(PathBuf, PathBuf)>, running: impl Fn() -> bool
 }
 
 impl CopyRecord {
+    pub(crate) fn stamp_text(&self) -> Option<String> {
+        let s = self.stamp?;
+        Some(format!("{} {}", s.count, s.sum))
+    }
+
+    pub(crate) fn from_stamp(src: PathBuf, dst: PathBuf, text: &str) -> Option<Self> {
+        let (count, sum) = text.split_once(' ')?;
+        let stamp = Some(Stamp { count: count.parse().ok()?, sum: sum.parse().ok()? });
+        Some(Self { src, dst, stamp })
+    }
+
     pub(crate) fn unchanged(&self, running: impl Fn() -> bool) -> bool {
         self.stamp.is_some() && self.stamp == snapshot(&self.dst, &running)
     }

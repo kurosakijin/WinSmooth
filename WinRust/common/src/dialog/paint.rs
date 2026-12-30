@@ -171,7 +171,7 @@ pub(super) unsafe fn measure_txt(dc: HDC, text: &str, max_w: i32, dpi: i32, size
 
 pub(super) unsafe fn paint_button(
     dc: HDC, g: *mut GpGraphics, btn: &DialogButton, r: RectPx, c: Colors, dpi: i32,
-    focused: bool, hovered: bool, pressed: bool, backdrop: Option<(HDC, i32, i32)>,
+    focused: bool, hovered: f32, pressed: bool, backdrop: Option<(HDC, i32, i32)>,
 ) {
     let p = |n: i32| scale_px(n, dpi);
     let rad = if c.square { 0.0 } else { p(15) as f32 };
@@ -186,13 +186,13 @@ pub(super) unsafe fn paint_button(
             }
         }
         if c.glass && btn.tone.is_none() {
-            let a = if c.light { 12u16 } else { 22u16 } + if pressed { 30 } else if hovered { 18 } else { 0 };
-            let ba = if focused { 255u8 } else if hovered { 66 } else { 32 };
+            let a = if c.light { 12u16 } else { 22u16 } + if pressed { 30 } else { (hovered * 18.0) as u16 };
+            let ba = if focused { 255u8 } else { 32 + (hovered * 34.0) as u8 };
             let bcol = if focused { c.accent } else { c.text };
             round_fill(g, to_rect(r), rad, c.text, a.min(255) as u8);
             round_stroke(g, to_rect(r), rad, bcol, ba, if focused { p(2) as f32 } else { 1.0 });
         } else {
-            let fill = if pressed { mix(base, ink, 0.16) } else if hovered { mix(base, ink, 0.08) } else { base };
+            let fill = if pressed { mix(base, ink, 0.16) } else { mix(base, ink, 0.08 * hovered) };
             let border = if focused { if btn.tone.is_some() { c.text } else { c.accent } } else if btn.tone.is_some() { fill } else { c.line };
             if focused {
                 round_fill(g, to_rect(r), rad, border, 255);
@@ -270,10 +270,38 @@ pub(super) unsafe fn paint_dialog_surface(
         if draw_btns {
             for (id, r) in &lo.buttons {
                 if let Some(b) = spec.buttons.iter().find(|x| x.id == *id) {
-                    paint_button(dc, g, b, *r, c, dpi, focused == *id, hovered == *id, false, backdrop.map(|bdc| (bdc, r.l, r.t)));
+                    paint_button(dc, g, b, *r, c, dpi, focused == *id, if hovered == *id {1.0} else {0.0}, false, backdrop.map(|bdc| (bdc, r.l, r.t)));
                 }
             }
         }
         GdipDeleteGraphics(g);
+    }
+}
+
+
+/// Rounded, DPI-scaled control on a solid background, shared by pickers and message boxes.
+///
+/// # Safety
+/// The caller must supply a live drawing context for this thread.
+pub unsafe fn control_face(dc: HDC, r: RECT, radius: i32, fill: u32, border: u32) {
+    unsafe {
+        static INIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let active=*INIT.get_or_init(|| {
+            let input=GdiplusStartupInput { GdiplusVersion:1, ..std::mem::zeroed() };
+            let mut token=0;
+            GdiplusStartup(&mut token,&input,std::ptr::null_mut())==0
+        });
+        let mut g=std::ptr::null_mut();
+        if active && GdipCreateFromHDC(dc,&mut g)==0 && !g.is_null() {
+            GdipSetSmoothingMode(g,SmoothingModeAntiAlias);
+            GdipSetPixelOffsetMode(g,PixelOffsetModeHalf);
+            if border==fill { round_fill(g,r,radius as f32,fill,255); }
+            else { round_box(g,r,radius as f32,fill,border); }
+            GdipDeleteGraphics(g);
+        } else {
+            let prev=SetDCBrushColor(dc,fill);
+            FillRect(dc,&r,GetStockObject(DC_BRUSH));
+            SetDCBrushColor(dc,prev);
+        }
     }
 }

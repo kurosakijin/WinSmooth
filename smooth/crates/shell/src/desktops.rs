@@ -1,3 +1,5 @@
+mod tools;
+pub use tools::{Tool, label, marked};
 use smooth_platform::wins::{self, Win};
 use std::time::{Duration, Instant};
 
@@ -15,14 +17,16 @@ impl Saved {
 
 pub struct Desktops {
     pub current: usize,
+    pub revision: u64,
     // Only inactive desktops own saved windows. New windows join the active desktop.
     groups: Vec<Vec<Saved>>,
+    shared: Vec<(isize, u32)>,
     changed: Instant,
 }
 
 impl Default for Desktops {
     fn default() -> Self {
-        Self { current: 0, groups: vec![vec![]], changed: Instant::now() }
+        Self { current: 0, revision: 0, groups: vec![vec![]], shared: vec![], changed: Instant::now() }
     }
 }
 
@@ -36,10 +40,36 @@ fn restore(group: &mut Vec<Saved>) -> Option<isize> {
     front
 }
 
+pub const LIMIT: usize = 12;
+
 impl Desktops {
+    pub fn with_count(count: usize) -> Self {
+        let mut d = Self::default();
+        d.groups.resize_with(count.clamp(1, LIMIT), Vec::new);
+        d
+    }
+
+    pub fn shared(&self, w: &Win) -> bool { self.shared.contains(&(w.hwnd, w.pid)) }
+
+    fn reorder(&mut self, from: usize, to: usize) {
+        if from >= self.len() || to >= self.len() || from == to { return; }
+        self.groups.swap(from, to);
+        if self.current == from { self.current = to; } else if self.current == to { self.current = from; }
+    }
+
+    fn send(&mut self, w: &Win, to: usize) -> bool {
+        if to == self.current || to > self.len() || to >= LIMIT { return false; }
+        if !w.minimized && !wins::set_desktop_window(w.hwnd, w.pid, false) { return false; }
+        if to == self.len() { self.groups.push(vec![]); }
+        self.shared.retain(|&pair| pair != (w.hwnd, w.pid));
+        self.groups[to].push(Saved { hwnd: w.hwnd, pid: w.pid, restore: !w.minimized });
+        self.changed = Instant::now();
+        true
+    }
     pub fn len(&self) -> usize { self.groups.len() }
 
     pub fn visible(&mut self, windows: &mut Vec<Win>) {
+        self.shared.retain(|&pair| windows.iter().any(|w| (w.hwnd, w.pid) == pair));
         if self.len() == 1 { return; }
         // Let asynchronous minimization settle. An app subsequently reopened from
         // another desktop should immediately become accessible here.
@@ -51,10 +81,11 @@ impl Desktops {
     }
 
     pub fn select(&mut self, index: usize, mut windows: Vec<Win>) {
-        if index > self.len() || index == self.current { return; }
+        if index >= LIMIT || index > self.len() || index == self.current { return; }
         self.visible(&mut windows);
         if index == self.len() { self.groups.push(vec![]); }
         self.groups[self.current] = windows.iter()
+            .filter(|w| !self.shared(w))
             .filter(|w| w.minimized || wins::set_desktop_window(w.hwnd, w.pid, false))
             .map(|w| Saved { hwnd: w.hwnd, pid: w.pid, restore: !w.minimized })
             .collect();

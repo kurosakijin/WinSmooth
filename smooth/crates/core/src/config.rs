@@ -147,6 +147,7 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
+    pub desktops: Vec<Desktop>,
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
@@ -187,6 +188,7 @@ pub struct Bar {
     pub order: Vec<Island>,
     pub desktop_button_initialized: bool,
     pub all_screens: bool,
+    pub hidden_displays: Vec<String>,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
@@ -274,6 +276,8 @@ pub struct Alerts {
 #[serde(default)]
 pub struct Games {
     pub step_aside: bool,
+    pub windowed: bool,
+    pub silence: bool,
     pub exes: Vec<String>,
 }
 
@@ -303,9 +307,17 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desktop {
+    pub name: String,
+    pub picture: String,
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
+            desktops: Vec::new(),
             language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: Size::Normal,
@@ -344,6 +356,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             desktop_button_initialized: false,
             all_screens: true,
+            hidden_displays: vec![],
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
@@ -383,7 +396,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, windowed: true, silence: true, exes: vec![] }
     }
 }
 impl Default for Feeds {
@@ -482,6 +495,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktops_displays_and_games_round_trip_with_old_settings() {
+        let mut c = Config::parse("[games]\nstep_aside = true\nexes = ['one.exe']");
+        assert!(c.games.windowed && c.games.silence);
+        c.general.desktops.push(Desktop { name: "Studio".into(), picture: r"C:\Pictures\Sky.jpg".into() });
+        c.bar.hidden_displays.push(r"\\.\DISPLAY2".into());
+        let copy = Config::parse(&toml::to_string(&c).unwrap());
+        assert_eq!(copy, c);
+    }
+
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

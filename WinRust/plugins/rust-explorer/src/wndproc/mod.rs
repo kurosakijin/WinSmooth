@@ -284,8 +284,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_SHELL_SELECT => { keep_open(h); shell_select(h as isize, wm::SHELL_SELECT.take(wp)); 0 }
             wm::WM_DROP_TRANSFER => { actions::run_drop(h, wm::DROP_TRANSFER.take(wp)); 0 }
             wm::WM_SHELL_TRANSFER => { actions::finish_shell_transfer(h, wm::SHELL_TRANSFER.take(wp)); 0 }
+            wm::WM_CHOOSE_APP => { crate::appchooser::choose(h, &wm::CHOOSE_APP.take(wp)); 0 }
             WM_JOB => {
                 let done = wm::JOB.take(wp);
+                actions::remember_copy(&done.undo);
                 if done.invalidate_undo { record_unsupported(); }
                 if let Some(undo) = done.undo { arrived(&undo); record(undo); }
                 actions::finish_job_transfer(h, done.err.is_none() && !jobs::last_cancelled());
@@ -342,6 +344,12 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
+            msg if msg == WM_APP + 0x4d1 && desk() => {
+                reload_wall();
+                desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
+                redraw_desktop(h);
+                0
+            }
             WM_TIMER if wp == CHECK_DESKTOP_FOCUS && desk() => {
                 KillTimer(h, wp);
                 if GetForegroundWindow() != h { lower_desktop(h); }

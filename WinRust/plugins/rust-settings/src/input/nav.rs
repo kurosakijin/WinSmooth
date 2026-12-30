@@ -26,15 +26,15 @@ pub(crate) fn fill(i: usize) {
 pub(crate) unsafe fn network_section(hwnd: HWND) {
     let moved = APP.with_borrow_mut(|a| {
         if a.home || a.page != NET_PAGE { return false; }
-        let Some(proxy) = a.network_section else { return false };
+        let Some(section) = a.network_section else { return false };
         let rows = &a.pages[NET_PAGE].rows;
         if rows.len() <= 1 { return false; }
         a.network_section = None;
-        let at = if proxy {
-            rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Proxy)))
-        } else {
-            rows.iter().position(|r| matches!(r, Row::Header(name) if name == "DNS"))
-        };
+        let at = rows.iter().position(|row| match (section, row) {
+            ("Proxy", Row::Cycle(_, _, Op::Proxy)) | ("Hotspot", Row::Switch(_, _, Op::Hot)) => true,
+            (_, Row::Header(name)) => name == section,
+            _ => false,
+        });
         let Some(i) = at else { return false };
         let header = rows[..=i].iter().rposition(|r| matches!(r, Row::Header(_))).unwrap_or(i);
         a.scroll = row_top(rows, header);
@@ -223,6 +223,12 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
         });
         overview::read_display();
         overview::refresh();
+        match APP.with_borrow(|a| a.hub) {
+            2 => bt::refresh(ping),
+            3 => hotspot::refresh(ping),
+            11 => wu::cached(ping),
+            _ => {}
+        }
         bright::refresh(ping);
         fx::FX.with_borrow_mut(|f| f.enter());
         InvalidateRect(hwnd, null(), 0);
@@ -235,6 +241,8 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
 pub(crate) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
     if a.home {
         overview::max_scroll(cw, ch, a.dpi, a.hub)
+    } else if a.page == ABOUT_PAGE {
+        about::max_scroll(a, cw, ch)
     } else if a.page == SECURITY_PAGE && security::is_home() {
         security::home_max_scroll(cw, ch, a.dpi.max(1))
     } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {

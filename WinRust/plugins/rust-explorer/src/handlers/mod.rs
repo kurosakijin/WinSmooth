@@ -110,6 +110,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             compact::set(compact_marker().exists());
             ui::checks::load();
             load_show_hidden();
+            viewmode::load_suffix();
             ST.with_borrow_mut(|st| { st.himl = himl; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name", pl: "Nazwa"), ui::sc(360));

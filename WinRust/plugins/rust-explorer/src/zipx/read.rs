@@ -138,6 +138,7 @@ pub struct Item {
 /// What is directly inside the folder `inner` ('/' separated, "" = the top) of the archive. Folders that exist only as a part
 /// of a file's path are listed too.
 pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
+    if crate::jobs::browse::supported(archive) { return crate::jobs::browse::list(archive, inner); }
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.trim_matches('/')) };
     let mut rows = std::collections::BTreeMap::<String, _>::new();
@@ -171,7 +172,7 @@ pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
 /// archive itself gives ("", ...).
 pub fn split_zip(p: &Path) -> Option<(PathBuf, String)> {
     let anc: Vec<&Path> = p.ancestors().collect();
-    let a = anc.iter().rev().find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && a.is_file())?;
+    let a = anc.iter().rev().find(|a| super::browsable(a) && a.is_file())?;
     let inner = p.strip_prefix(a).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
     Some((a.to_path_buf(), inner))
 }
@@ -195,6 +196,7 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    if crate::jobs::browse::supported(archive) { return crate::jobs::browse::take(archive, names, out, total, step); }
     extract_where(archive, out, Some(names), total, step)
 }
 

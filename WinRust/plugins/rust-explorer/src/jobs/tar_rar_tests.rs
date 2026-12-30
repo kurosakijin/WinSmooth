@@ -134,6 +134,16 @@ fn unpacks_rar_4_and_5() {
     let big = vec![9u8; 300_000];
     fs::write(d.join("four.rar"), rar4(&[("a/one.txt", b"one"), ("a/b/two.bin", &big)])).unwrap();
     fs::write(d.join("five.rar"), rar5(&[("a/one.txt", b"one"), ("a/b/two.bin", &big), ("日本語/файл.txt", b"x")])).unwrap();
+    for archive in ["four.rar", "five.rar"] {
+        let path = d.join(archive);
+        let rows = crate::zipx::list_dir(&path, "a").unwrap();
+        assert!(rows.iter().any(|r| r.name == "one.txt" && !r.dir && r.size == 3));
+        assert!(rows.iter().any(|r| r.name == "b" && r.dir));
+        let out = d.join(format!("view-{archive}"));
+        crate::zipx::extract_some(&path, &["a/one.txt".into()], &out).unwrap();
+        assert_eq!(files(&out), ["one.txt"]);
+        assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"one");
+    }
     run(&d.join("four.rar"), &d.join("four")).unwrap();
     run(&d.join("five.rar"), &d.join("five")).unwrap();
     assert_eq!(files(&d.join("four")), ["a/b/two.bin", "a/one.txt"]);

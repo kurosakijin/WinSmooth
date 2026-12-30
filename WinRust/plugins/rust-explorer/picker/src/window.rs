@@ -26,26 +26,30 @@ pub(crate) unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize
             return 0;
         }
         WM_SIZE if wp != SIZE_MINIMIZED as usize => { layout(h, v); return 0; }
-        WM_ERASEBKGND => {
-            let mut r = RECT::default();
-            GetClientRect(h,&mut r);
-            let old=SetDCBrushColor(wp as _,pal().bg);
-            FillRect(wp as _, &r,GetStockObject(DC_BRUSH));
-            SetDCBrushColor(wp as _,old);
-            return 1;
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut ps=PAINTSTRUCT::default();
+            let dc=BeginPaint(h,&mut ps);
+            frame::background(h,v,dc);
+            EndPaint(h,&ps);
+            return 0;
         }
+        WM_PRINTCLIENT if wp!=0 => {frame::background(h,v,wp as _);return 0;}
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
-            SetTextColor(wp as _, if GetDlgCtrlID(lp as _) == STATUS { pal().dim } else { pal().text });
-            SetBkColor(wp as _, pal().bg);
-            SetDCBrushColor(wp as _,pal().bg);
+            let id=GetDlgCtrlID(lp as _);
+            let bg=frame::surface(id);
+            SetTextColor(wp as _, if id==STATUS { pal().dim } else { pal().text });
+            SetBkColor(wp as _,bg);
+            SetDCBrushColor(wp as _,bg);
             return GetStockObject(DC_BRUSH) as _;
         }
         WM_MEASUREITEM if wp == TYPES as usize && lp != 0 => {
-            (*(lp as *mut MEASUREITEMSTRUCT)).itemHeight = v.px(24) as u32;
+            (*(lp as *mut MEASUREITEMSTRUCT)).itemHeight = v.px(32) as u32;
             return 1;
         }
         m if m == winrust_common::style::msg() => {
             let dark=(!style().light()) as i32;
+            InvalidateRect(h,null(),0);
             DwmSetWindowAttribute(h,20,&dark as *const _ as _,4);
             theme_controls(h);
             RedrawWindow(h,null(),null_mut(),RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
@@ -53,7 +57,7 @@ pub(crate) unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize
         }
         WM_DRAWITEM if lp != 0 => { paint::draw(v, &*(lp as *const DRAWITEMSTRUCT)); return 1; }
         WM_GETMINMAXINFO if lp != 0 => {
-            (* (lp as *mut MINMAXINFO)).ptMinTrackSize = POINT { x:v.px(640), y:v.px(420) };
+            (* (lp as *mut MINMAXINFO)).ptMinTrackSize = POINT { x:v.px(640), y:v.px(490) };
             return 0;
         }
         _ => {}
@@ -69,18 +73,20 @@ pub(crate) unsafe fn layout(h: HWND,v: &View) {
         let c = GetDlgItem(h,id);
         if !c.is_null() { MoveWindow(c,v.px(x),v.px(y),v.px(w),v.px(hgt),1); }
     };
-    place(BACK,12,12,34,32);
-    place(UP,50,12,34,32);
-    place(LOCATION,94,12,width-306,32);
-    place(QUERY,width-202,12,190,32);
-    for i in 0..5 { place(PLACE+i,12,58+i*39,142,34); }
-    place(LIST,164,56,width-176,height-153);
-    place(STATUS,14,height-91,width-28,19);
-    place(NAME,14,height-67,width-245,28);
-    place(TYPES,width-220,height-67,208,240);
-    place(NATIVE,12,height-35,168,29);
-    place(IDOK,width-220,height-35,98,29);
-    place(IDCANCEL,width-114,height-35,102,29);
+    let l=frame::Layout::new(width);
+    for (i,id) in [BACK,FORWARD,UP,REFRESH].into_iter().enumerate(){place(id,12+36*i as i32,14,33,34);}
+    place(LOCATION,197,21,l.query-219,21);
+    place(QUERY,l.query+32,21,width-l.query-60,21);
+    let step=((height-244)/7).clamp(24,36);
+    for i in 0..7 {place(PLACE+i,12,98+i*step,l.side-24,step-2);}
+    place(STATUS,22,height-140,l.side-32,22);
+    place(LIST,l.side+5,102,width-l.side-25,height-222);
+    place(NAME,127,height-94,l.types-151,21);
+    place(TYPES,l.types,height-101,width-18-l.types,292);
+    place(NATIVE,12,height-53,164,34);
+    place(IDOK,width-248,height-53,110,34);
+    place(IDCANCEL,width-128,height-53,110,34);
+    InvalidateRect(h,null(),0);
 }
 
 /// What the controls take from the DPI: when they are made and when the window comes to a monitor of another scale.
@@ -91,44 +97,53 @@ unsafe fn theme_controls(h: HWND) {
 }
 
 unsafe fn fit(h: HWND,v: &View) {
-    SendDlgItemMessageW(h,TYPES,CB_SETITEMHEIGHT,0,v.px(24) as isize);
-    SendDlgItemMessageW(h,TYPES,CB_SETITEMHEIGHT,usize::MAX,v.px(24) as isize);
+    SendDlgItemMessageW(h,TYPES,CB_SETITEMHEIGHT,0,v.px(32) as isize);
+    SendDlgItemMessageW(h,TYPES,CB_SETITEMHEIGHT,usize::MAX,v.px(32) as isize);
     let mut c=GetWindow(h,GW_CHILD);
     while !c.is_null() {
         SendMessageW(c,WM_SETFONT,v.fonts.get()[0] as _,0);
         c=GetWindow(c,GW_HWNDNEXT);
     }
-    SendDlgItemMessageW(h,LIST,LB_SETITEMHEIGHT,0,v.px(30) as _);
+    SendDlgItemMessageW(h,LIST,LB_SETITEMHEIGHT,0,v.px(34) as _);
     for id in [NAME,QUERY,LOCATION] {
-        SendDlgItemMessageW(h,id,EM_SETMARGINS,(EC_LEFTMARGIN|EC_RIGHTMARGIN) as usize,(v.px(7)*0x10001) as _);
+        SendDlgItemMessageW(h,id,EM_SETMARGINS,(EC_LEFTMARGIN|EC_RIGHTMARGIN) as usize,(v.px(1)*0x10001) as _);
     }
     layout(h,v);
+}
+
+pub(super) fn search_cue()->&'static str {
+    t!("Поиск","Search", ar: "البحث",ja:"検索",pt:"Pesquisar",zh:"搜索", es: "Buscar",tw:"搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj")
 }
 
 pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
     let mut ok = true;
     let mut add = |id,class:&str,label:&str,flags:u32| {
         let c=CreateWindowExW(0,w(class).as_ptr(),w(label).as_ptr(),WS_CHILD|WS_VISIBLE|flags,0,0,1,1,h,id as usize as _,GetModuleHandleW(null()),null());
-        if c.is_null() { ok=false; }
+        if c.is_null() { ok=false; } else if class=="BUTTON" || matches!(id,LIST|TYPES|LOCATION|QUERY|NAME) { paint::watch(c,id); }
         c
     };
     let button = WS_TABSTOP | BS_OWNERDRAW as u32;
-    add(BACK,"BUTTON","←",button);
-    add(UP,"BUTTON","↑",button);
-    let edit = WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL as u32;
-    let search=t!("Поиск","Search", ar: "البحث",ja:"検索",pt:"Pesquisar",zh:"搜索", es: "Buscar",tw:"搜尋", uk: "Пошук", de: "Suchen", pl: "Szukaj");
+    add(BACK,"BUTTON",t!("Назад","Back"),button);
+    add(FORWARD,"BUTTON",t!("Вперёд","Forward"),button);
+    add(UP,"BUTTON",t!("Вверх","Up"),button);
+    add(REFRESH,"BUTTON",t!("Обновить","Refresh"),button);
+    EnableWindow(GetDlgItem(h,BACK),0);
+    EnableWindow(GetDlgItem(h,FORWARD),0);
+    let edit = WS_TABSTOP|ES_AUTOHSCROLL as u32;
     let filename=t!("Имя файла","File name", ar: "اسم الملف",ja:"ファイル名",pt:"Nome do arquivo",zh:"文件名", es: "Nombre de archivo",tw:"檔案名稱", uk: "Ім'я файлу", de: "Dateiname", pl: "Nazwa pliku");
     add(LOCATION,"EDIT","",edit);
     let query = add(QUERY,"EDIT","",edit);
-    SendMessageW(query,EM_SETCUEBANNER,1,w(search).as_ptr() as _);
+    SendMessageW(query,EM_SETCUEBANNER,0,w(search_cue()).as_ptr() as _);
     for (i,label) in [
         t!("Главная","Home", ar: "الرئيسية",ja:"ホーム",pt:"Início",zh:"主页", es: "Inicio",tw:"首頁", uk: "Головна", de: "Start", pl: "Strona główna"),
         t!("Рабочий стол","Desktop", ar: "سطح المكتب",ja:"デスクトップ",pt:"Área de trabalho",zh:"桌面", es: "Escritorio",tw:"桌面", uk: "Робочий стіл", de: "Desktop", pl: "Pulpit"),
         t!("Загрузки","Downloads", ar: "التنزيلات",ja:"ダウンロード",pt:"Downloads",zh:"下载", es: "Descargas",tw:"下載", uk: "Завантаження", de: "Downloads", pl: "Pobrane"),
         t!("Документы","Documents", ar: "المستندات",ja:"ドキュメント",pt:"Documentos",zh:"文档", es: "Documentos",tw:"文件", uk: "Документи", de: "Dokumente", pl: "Dokumenty"),
         t!("Изображения","Pictures", ar: "الصور",ja:"画像",pt:"Imagens",zh:"图片", es: "Imágenes",tw:"圖片", uk: "Зображення", de: "Bilder", pl: "Obrazy"),
+        t!("Музыка","Music"),
+        t!("Видео","Videos"),
     ].into_iter().enumerate() { add(PLACE+i as i32,"BUTTON",label,button); }
-    add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
+    add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
     add(STATUS,"STATIC","",0);
     let name=add(NAME,"EDIT","",edit);
     SendMessageW(name,EM_SETCUEBANNER,1,w(filename).as_ptr() as _);
@@ -149,7 +164,7 @@ pub(crate) fn home() -> PathBuf {
 
 pub(crate) fn place(index: i32) -> PathBuf {
     use windows_sys::Win32::UI::Shell::*;
-    let id = match index { 1=>FOLDERID_Desktop,2=>FOLDERID_Downloads,3=>FOLDERID_Documents,4=>FOLDERID_Pictures,_=>return home() };
+    let id = match index { 1=>FOLDERID_Desktop,2=>FOLDERID_Downloads,3=>FOLDERID_Documents,4=>FOLDERID_Pictures,5=>FOLDERID_Music,6=>FOLDERID_Videos,_=>return home() };
     known_folder(&id).unwrap_or_else(home)
 }
 
@@ -185,6 +200,10 @@ pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     let query=text(GetDlgItem(h,QUERY)).to_lowercase();
     let index=SendDlgItemMessageW(h,TYPES,CB_GETCURSEL,0,0) as usize;
     let mask=filters.get(index).map_or("*.*",|pair|pair.1);
+    let list=GetDlgItem(h,LIST);
+    let selected=SendMessageW(list,LB_GETCURSEL,0,0) as usize;
+    let reset=v.visible.borrow().get(selected).and_then(|i|v.rows.borrow().get(*i).map(|r|r.name.clone()));
+    if reset.is_some_and(|name|text(GetDlgItem(h,NAME))==name) {SetDlgItemTextW(h,NAME,w("").as_ptr());}
     let mut visible=v.visible.borrow_mut();
     visible.clear();
     for (i,row) in v.rows.borrow().iter().enumerate() {
@@ -192,7 +211,6 @@ pub(crate) unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     }
     let count=visible.len();
     drop(visible);
-    let list=GetDlgItem(h,LIST);
     SendMessageW(list,LB_SETCURSEL,usize::MAX,0);
     SendMessageW(list,LB_SETCOUNT,count,0);
     InvalidateRect(list,null(),1);
@@ -230,7 +248,7 @@ mod tests {
             let (instance,class)=(GetModuleHandleW(null()),w("PickerScaleTest"));
             RegisterClassW(&WNDCLASSW { lpfnWndProc:Some(wnd),hInstance:instance,lpszClassName:class.as_ptr(),..Default::default() });
             let h=CreateWindowExW(0,class.as_ptr(),null(),WS_POPUP,0,0,860,570,null_mut(),null_mut(),instance,null());
-            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),rows:RefCell::default(),visible:RefCell::default() };
+            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),places:std::array::from_fn(|i|place(i as i32)),selected_place:Cell::new(None),rows:RefCell::default(),visible:RefCell::default() };
             SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
             assert!(controls(h,&view,&[("All","*.*")]));
             // the list's left edge in the window, the height of its rows, and whether every control has the font in use
@@ -241,10 +259,10 @@ mod tests {
                 let font=[BACK,LOCATION,QUERY,LIST,NAME,TYPES,IDOK].iter().all(|&id| SendDlgItemMessageW(h,id,WM_GETFONT,0,0)==view.fonts.get()[0] as isize);
                 (list.left-own.left,SendDlgItemMessageW(h,LIST,LB_GETITEMHEIGHT,0,0),font)
             };
-            assert_eq!(state(),(164,30,true));
+            assert_eq!(state(),(177,34,true));
             let to=RECT { left:5,top:6,right:5+1290,bottom:6+855 };
             SendMessageW(h,WM_DPICHANGED,144|144<<16,&to as *const _ as _);
-            assert_eq!(state(),(246,45,true));
+            assert_eq!(state(),(266,51,true));
             SetWindowLongPtrW(h,GWLP_USERDATA,0);
             DestroyWindow(h);
         }

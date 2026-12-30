@@ -58,6 +58,23 @@ pub enum Op { Copy, Move, #[cfg_attr(not(test), allow(dead_code))] Erase } // Er
 pub enum Outcome { Done, Cancelled, Failed(String) }
 
 pub(crate) fn error_text(e: &Error) -> String {
+    use winrust_common::{t, tf};
+    // Copy-engine HRESULTs overlap Network Access Protection codes in the system message table.
+    let reason = match e.code() {
+        COPYENGINE_E_REQUIRES_ELEVATION => t!("Требуется разрешение администратора.", "You need administrator permission to change this item."),
+        COPYENGINE_E_ACCESS_DENIED_SRC | COPYENGINE_E_ACCESS_DENIED_DEST => t!("Доступ запрещён.", "You don’t have permission to access this location."),
+        COPYENGINE_E_ACCESSDENIED_READONLY => t!("Только для чтения.", "This item is read-only."),
+        COPYENGINE_E_PATH_NOT_FOUND_SRC => t!("Исходный объект не найден.", "The item was moved or deleted. Refresh the folder and try again."),
+        COPYENGINE_E_PATH_NOT_FOUND_DEST => t!("Папка назначения не найдена.", "The destination no longer exists. Choose another folder."),
+        COPYENGINE_E_SHARING_VIOLATION_SRC | COPYENGINE_E_SHARING_VIOLATION_DEST => t!("Файл занят.", "Close the app using this file and try again."),
+        COPYENGINE_E_DISK_FULL | COPYENGINE_E_DISK_FULL_CLEAN => t!("Недостаточно места.", "Free up space on the destination drive and try again."),
+        COPYENGINE_E_SAME_FILE => t!("Это тот же файл.", "The source and destination are the same item."),
+        _ => "",
+    };
+    if !reason.is_empty() { return reason.to_string(); }
+    if (e.code().0 as u32 >> 16) == 0x8027 {
+        return tf!("Не удалось выполнить операцию (0x{:08X}).", "Windows couldn’t complete the file operation (0x{:08X}).", e.code().0 as u32);
+    }
     let msg = e.message();
     let msg = msg.trim();
     let code = format!("0x{:08X}", e.code().0 as u32);
@@ -172,6 +189,12 @@ pub fn init() { unsafe { let _ = OleInitialize(None); } }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_engine_errors_do_not_use_network_messages() {
+        let msg = error_text(&Error::from_hresult(HRESULT(0x8027_0002u32 as i32)));
+        assert_eq!(msg, winrust_common::t!("Требуется разрешение администратора.", "You need administrator permission to change this item."));
+    }
 
     #[test]
     fn error_text_includes_hex_hresult_when_message_is_empty() {

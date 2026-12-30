@@ -1,4 +1,6 @@
 use crate::*;
+use crate::workspace::tickets::Ticket;
+mod queue; pub(crate) use queue::*;
 use super::warn;
 use super::shell_transfer::{self, AfterTransfer, DropTransfer};
 
@@ -41,6 +43,8 @@ pub(crate) fn keep_open(h: HWND) {
 
 /// Transfers that arrived while a `jobs::copy` was running: one fast job at a time (see `start_transfer`).
 struct Queued {
+    id: u64,
+    ticket: Option<Ticket>,
     paths: Vec<PathBuf>,
     dir: PathBuf,
     cut: bool,
@@ -50,6 +54,7 @@ struct Queued {
 }
 
 struct JobMeta {
+    ticket: Option<Ticket>,
     after: AfterTransfer,
     async_drop: Option<u64>,
 }
@@ -81,22 +86,31 @@ pub(crate) fn start_transfer(
     async_drop: Option<u64>,
 ) -> bool {
     let fast = direct_copy(&paths, &dir, cut);
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let ticket = if fast && !cut { Ticket::start(&paths, &dir) } else { None };
+    let job = Queued { id: NEXT.fetch_add(1, Relaxed), ticket, paths, dir, cut, clipboard, after, async_drop };
+    if fast && (jobs::busy() || copy_active() || waiting() != 0) {
+        QUEUED.with_borrow_mut(|q| q.push(job));
+        if clipboard != 0 && cut { CUT_PENDING.set(clipboard); }
+        return true;
+    }
+    launch(h, job, fast)
+}
+
+fn launch(h: HWND, job: Queued, fast: bool) -> bool {
+    let Queued { paths, dir, cut, clipboard, after, async_drop, ticket, .. } = job;
     let seq = cut.then_some(clipboard);
-    if fast && !jobs::busy() {
+    if fast {
         if jobs::copy(h as isize, paths, dir, seq) {
-            ACTIVE_JOB.set(Some(JobMeta { after, async_drop }));
+            ACTIVE_JOB.set(Some(JobMeta { ticket, after, async_drop }));
             if clipboard != 0 && cut { CUT_PENDING.set(clipboard); }
             true
         } else {
             sh::end_async_drop(async_drop, false);
             false
         }
-    } else if fast {
-        // One fast job runs at a time: hold this transfer until the running one finishes.
-        QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir, cut, clipboard, after, async_drop }));
-        if clipboard != 0 && cut { CUT_PENDING.set(clipboard); }
-        true
     } else {
+        if let Some(t) = ticket { t.finish(false, true); }
         shell_transfer::start_fileop(h, cut, paths, dir, if cut { clipboard } else { 0 }, after, async_drop)
     }
 }
@@ -115,6 +129,7 @@ pub(crate) fn start_drop(h: HWND, paths: Vec<PathBuf>, dir: PathBuf, cut: bool, 
 /// Completes drop/fence metadata attached to a `jobs::copy` when `WM_JOB` arrives.
 pub(crate) fn finish_job_transfer(h: HWND, ok: bool) {
     let Some(meta) = ACTIVE_JOB.take() else { return };
+    if let Some(t) = meta.ticket { t.finish(ok, jobs::last_cancelled()); }
     sh::end_async_drop(meta.async_drop, ok);
     if let AfterTransfer::Fence(fence_hwnd) = meta.after {
         fences::after_transfer(fence_hwnd as HWND);
@@ -199,11 +214,11 @@ pub(crate) fn cut_arrived(clipboard: u32) {
 
 /// Starts pastes held while another job was running (see `start_transfer`); called when a job finishes.
 pub(crate) fn drain_queued(h: HWND) {
-    if jobs::busy() { return; }
-    while let Some(Queued { paths, dir, cut, clipboard, after, async_drop }) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
-        // The disk may have changed while it waited (a name appeared, a source went away): judge it again as a fresh transfer.
-        let _ = start_transfer(h, paths, dir, cut, clipboard, after, async_drop);
-        if jobs::busy() { return; }
+    if jobs::busy() || copy_active() { return; }
+    while let Some(job) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
+        let fast = direct_copy(&job.paths, &job.dir, job.cut);
+        launch(h, job, fast);
+        if jobs::busy() || copy_active() { return; }
     }
 }
 

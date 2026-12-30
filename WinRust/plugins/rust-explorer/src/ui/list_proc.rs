@@ -3,6 +3,22 @@ use super::*;
 use super::WM_MOUSELEAVE;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
 
+use winrust_common::motion::{Hover, FADE_FRAME};
+
+thread_local! { static ROW_FADE: std::cell::RefCell<Hover<isize>> = const { std::cell::RefCell::new(Hover::new()) }; }
+
+pub(crate) fn row_amount(i: isize) -> f32 {
+    ROW_FADE.with_borrow(|fade| fade.amount(i, ROWHOT.get() == i))
+}
+
+unsafe fn transition(h: HWND, row: Option<isize>) {
+    let dirty = ROW_FADE.with_borrow_mut(|fade| {
+        if let Some(i) = row { fade.set((i >= 0).then_some(i)); }
+        fade.step(h as isize)
+    });
+    for i in dirty { redraw_row(h, i); }
+}
+
 /// The list row under the pointer (-1: none), kept by the list's subclass.
 pub fn row_hot() -> isize { ROWHOT.get() }
 
@@ -79,6 +95,11 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return result;
     }
+    if m == winrust_common::media_library::thumb::READY {
+        if !icons_only::on() { InvalidateRect(h,ptr::null(),0); }
+        return 0;
+    }
+    if m == WM_TIMER && wp == FADE_FRAME { transition(h, None); return 0; }
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_KEYDOWN | WM_LBUTTONDOWN) { smooth_scroll::cancel(h); }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
@@ -155,8 +176,8 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         let old = ROWHOT.replace(i);
         let mut moved = old != i;
         if moved {
+            transition(h, Some(i));
             redraw_row(h, old);
-            redraw_row(h, i);
         }
         // date heading under the pointer in the grouped icon view (same soft highlight as the details headings)
         let hb = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) { heading_at(h, mx, my).map_or(-1, |b| b as isize) } else { -1 };
@@ -172,6 +193,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
     } else if m == WM_MOUSELEAVE {
         redraw_row(h, ROWHOT.replace(-1));
+        transition(h, Some(-1));
         let old_hb = HDRHOT.replace(-1);
         if old_hb != -1 { invalidate_heading(h, old_hb); }
     } else if m == WM_SETFOCUS || m == WM_KILLFOCUS {

@@ -91,6 +91,19 @@ pub fn place(h: isize, mon: isize, zone: Zone) -> bool {
     align(w, target)
 }
 
+pub(super) fn current_zone(h: isize, monitor: isize) -> Option<Zone> {
+    let w = hwnd(h);
+    if !eligible(h) || unsafe { IsZoomed(w).as_bool() || IsIconic(w).as_bool() } { return None; }
+    let area = crate::taskbar::work_area(monitor)?;
+    let mut outer = RECT::default();
+    unsafe { GetWindowRect(w, &mut outer).ok()?; }
+    let v = frame(w, outer);
+    LAYOUTS.iter().flat_map(|layout| layout.iter().copied()).find(|z| {
+        let a = z.bounds(area);
+        [v.left-a.left,v.right-a.right,v.top-a.top,v.bottom-a.bottom].iter().all(|d| d.abs() <= 5)
+    })
+}
+
 pub fn vertical(h: isize, up: bool) -> bool {
     if !eligible(h) || unsafe { IsZoomed(hwnd(h)).as_bool() } { return false; }
     let mon = monitor(h);

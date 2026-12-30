@@ -45,6 +45,7 @@ struct State<'a> {
     lo: Option<DialogLayout>,
     backdrop: Option<(HDC, HBITMAP, HGDIOBJ)>,
     hover: i32,
+    fade: crate::motion::Hover<i32>,
     prev_btn: WNDPROC,
 }
 
@@ -58,11 +59,15 @@ unsafe extern "system" fn btn_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         let id = GetDlgCtrlID(h);
         if msg == WM_MOUSEMOVE_MSG && st.hover != id {
             st.hover = id;
+            st.fade.set(Some(id));
+            st.fade.step(parent as isize);
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             InvalidateRect(h, null(), 0);
         } else if msg == WM_MOUSELEAVE && st.hover == id {
             st.hover = 0;
+            st.fade.set(None);
+            st.fade.step(parent as isize);
             InvalidateRect(h, null(), 0);
         }
         CallWindowProcW(st.prev_btn, h, msg, wp, lp)
@@ -150,6 +155,13 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
                 return 1;
             }
+            WM_TIMER if wp == crate::motion::FADE_FRAME => {
+                for id in st.fade.step(h as isize) {
+                    let btn = GetDlgItem(h, id);
+                    if !btn.is_null() { InvalidateRect(btn, null(), 0); }
+                }
+                return 1;
+            }
             WM_ERASEBKGND => return 1,
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = zeroed();
@@ -167,7 +179,7 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
                 let r = RectPx { l: d.rc_item.left, t: d.rc_item.top, r: d.rc_item.right, b: d.rc_item.bottom };
                 let bcrop = st.backdrop.zip(st.lo.as_ref().and_then(|lo| lo.buttons.iter().find(|(id, _)| *id == btn.id))).map(|(b, (_, br))| (b.0, br.l, br.t));
-                paint_button(d.hdc, g, btn, r, st.colors, st.dpi, d.item_state & ODS_FOCUS != 0, st.hover == btn.id, d.item_state & ODS_SELECTED != 0, bcrop);
+                paint_button(d.hdc, g, btn, r, st.colors, st.dpi, d.item_state & ODS_FOCUS != 0, st.fade.amount(btn.id, st.hover == btn.id), d.item_state & ODS_SELECTED != 0, bcrop);
                 GdipDeleteGraphics(g);
             }
             WM_CLOSE => { EndDialog(h, BTN_CANCEL as isize); }
@@ -213,7 +225,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         if GetMonitorInfoW(mon, &mut mi) != 0 { work = mi.rcWork; }
         let dpi = if owner_valid { (GetDpiForWindow(live_owner) as i32).max(96) } else { 96 };
         let colors = theme.map_or_else(current_colors, colors_from_theme);
-        let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
+        let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, fade: crate::motion::Hover::new(), prev_btn: None };
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let ex = if modal_owner.is_null() { WS_EX_TOPMOST } else { 0 };
         let tpl = [style, ex, 0, 0, 0, 0];

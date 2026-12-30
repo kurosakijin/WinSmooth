@@ -1,6 +1,6 @@
 //! Security home grid: card definitions, responsive layout, hit-testing, and clicks.
 
-use super::defender::{def_snapshot, open_uri, read_defender, read_threats};
+use super::defender::{def_snapshot, read_defender, read_threats};
 use super::ops::hvci_needs_restart;
 use super::status::{
     fw_domain, fw_private, fw_public, health_code, hvci_on, hvci_running, smartscreen_on,
@@ -35,7 +35,8 @@ pub(super) fn shown_cards() -> Rc<Vec<CardInfo>> {
 pub(crate) fn all_good() -> Option<bool> {
     let list = cards();
     def_snapshot()?;
-    Some(!list.iter().any(|c| c.badge == Badge::Warn && c.target != CardTarget::View(SecView::History)))
+    if list.iter().any(|c| c.badge == Badge::Warn && c.target != CardTarget::View(SecView::History)) {return Some(false);}
+    [0,2].iter().all(|i|list[*i].badge==Badge::Ok).then_some(true)
 }
 
 pub(super) fn cards() -> Vec<CardInfo> {
@@ -47,9 +48,12 @@ pub(super) fn cards() -> Vec<CardInfo> {
     }
     let def = def_snapshot().unwrap_or_default();
     // Windows' own verdict counts another antivirus too: Defender's real-time protection is off next to it
-    let av_ok = health_code(4).map_or(def.realtime.unwrap_or(true), |c| c == 0);
+    let av_status = health_code(4).map(|code|code==0).or(def.realtime);
+    let av_ok=av_status==Some(true);
     let fw_all = [fw_domain(), fw_private(), fw_public()];
-    let fw_ok = health_code(1).is_none_or(|c| c == 0) && fw_all.iter().all(|x| *x != Some(false));
+    let fw_center=health_code(1);
+    let fw_known=fw_center.is_some() || fw_all.iter().all(Option::is_some) || fw_all.contains(&Some(false));
+    let fw_ok = fw_center.is_none_or(|c| c == 0) && !fw_all.contains(&Some(false));
     let ss_on = smartscreen_on() != Some(false);
     let pua_enabled = pua_on();
     let edge_on = edge_smartscreen_on() != Some(false);
@@ -81,20 +85,20 @@ pub(super) fn cards() -> Vec<CardInfo> {
     vec![
         CardInfo {
             title: t!("Защита от вирусов и угроз", "Virus & threat protection", ar: "الحماية من الفيروسات والمخاطر", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지", uk: "Захист від вірусів і загроз", pl: "Ochrona przed wirusami i zagrożeniami").into(),
-            sub: if av_ok { ok_sub } else { t!("Защита требует внимания.", "Action needed.", ar: "يلزم اتخاذ إجراء.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.", uk: "Захист потребує уваги.", pl: "Wymagane działanie.") }.into(),
-            badge: if av_ok { Badge::Ok } else { Badge::Warn },
+            sub: if av_status.is_none() { "Protection status unavailable." } else if av_ok { ok_sub } else { t!("Защита требует внимания.", "Action needed.", ar: "يلزم اتخاذ إجراء.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.", uk: "Захист потребує уваги.", pl: "Wymagane działanie.") }.into(),
+            badge: if av_status.is_none() { Badge::None } else if av_ok { Badge::Ok } else { Badge::Warn },
             target: CardTarget::View(SecView::Threats),
         },
         CardInfo {
             title: t!("Защита учётных записей", "Account protection", ar: "حماية الحساب", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호", uk: "Захист облікових записів", pl: "Ochrona konta").into(),
             sub: t!("Управление входом и защитой учётной записи.", "Manage sign-in and account security.", ar: "إدارة تسجيل الدخول وأمان الحساب.", ja: "サインインとアカウントのセキュリティを管理します。", pt: "Gerencie o login e a segurança da conta.", zh: "管理登录和帐户安全。", es: "Administra el inicio de sesión y la cuenta.", de: "Anmeldung und Kontosicherheit verwalten.", fr: "Gérez la connexion et la sécurité du compte.", tr: "Oturum açma ve hesap güvenliğini yönetin.", tw: "管理登入與帳戶安全性。", ko: "로그인 및 계정 보안을 관리합니다.", uk: "Керування входом і безпекою облікового запису.", pl: "Zarządzaj logowaniem i zabezpieczeniami konta.").into(),
             badge: Badge::None,
-            target: CardTarget::Uri("windowsdefender://account/"),
+            target: CardTarget::View(SecView::Account),
         },
         CardInfo {
             title: t!("Брандмауэр и защита сети", "Firewall & network protection", ar: "جدار الحماية وحماية الشبكة", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호", uk: "Брандмауер і захист мережі", pl: "Zapora i ochrona sieci").into(),
-            sub: if fw_ok { ok_sub } else { t!("Один или несколько профилей выключены.", "One or more profiles are off.", ar: "ملف تعريف واحد أو أكثر متوقف.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.", uk: "Один або кілька профілів вимкнено.", pl: "Co najmniej jeden profil jest wyłączony.") }.into(),
-            badge: if fw_ok { Badge::Ok } else { Badge::Warn },
+            sub: if !fw_known { "Firewall status unavailable." } else if fw_ok { ok_sub } else { t!("Один или несколько профилей выключены.", "One or more profiles are off.", ar: "ملف تعريف واحد أو أكثر متوقف.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.", uk: "Один або кілька профілів вимкнено.", pl: "Co najmniej jeden profil jest wyłączony.") }.into(),
+            badge: if !fw_known { Badge::None } else if fw_ok { Badge::Ok } else { Badge::Warn },
             target: CardTarget::View(SecView::Firewall),
         },
         CardInfo {
@@ -113,13 +117,13 @@ pub(super) fn cards() -> Vec<CardInfo> {
             title: t!("Производительность и работоспособность", "Device performance & health", ar: "أداء الجهاز وصحته", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태", uk: "Продуктивність і працездатність", pl: "Wydajność i kondycja urządzenia").into(),
             sub: t!("Проверка состояния устройства и обновлений.", "Check device health and updates.", ar: "تحقق من صحة الجهاز والتحديثات.", ja: "デバイスの状態と更新プログラムを確認します。", pt: "Verifique a integridade e atualizações.", zh: "检查设备运行状况和更新。", es: "Comprueba el estado y las actualizaciones.", de: "Gerätezustand und Updates prüfen.", fr: "Vérifiez l’état et les mises à jour.", tr: "Cihaz sağlığını ve güncellemeleri kontrol edin.", tw: "檢查裝置健康情況與更新。", ko: "장치 상태 및 업데이트를 확인합니다.", uk: "Перевірка стану пристрою й оновлень.", pl: "Sprawdź kondycję urządzenia i aktualizacje.").into(),
             badge: Badge::None,
-            target: CardTarget::Uri("windowsdefender://perfhealth/"),
+            target: CardTarget::View(SecView::Health),
         },
         CardInfo {
             title: t!("Параметры семьи", "Family options", ar: "خيارات العائلة", ja: "ファミリーのオプション", pt: "Opções da família", zh: "家庭选项", es: "Opciones de familia", de: "Familienoptionen", fr: "Options de famille", tr: "Aile seçenekleri", tw: "家庭選項", ko: "가족 옵션", uk: "Параметри сім'ї", pl: "Opcje rodzinne").into(),
             sub: t!("Настройка использования устройств семьёй.", "Manage how your family uses devices.", ar: "إدارة كيفية استخدام عائلتك للأجهزة.", ja: "家族のデバイス利用を管理します。", pt: "Gerencie o uso dos dispositivos da família.", zh: "管理家庭使用设备的方式。", es: "Administra el uso de dispositivos en familia.", de: "Gerätenutzung der Familie verwalten.", fr: "Gérez l’utilisation familiale des appareils.", tr: "Ailenizin cihaz kullanımını yönetin.", tw: "管理家人使用裝置的方式。", ko: "가족의 장치 사용을 관리합니다.", uk: "Налаштування використання пристроїв родиною.", pl: "Zarządzaj tym, jak rodzina korzysta z urządzeń.").into(),
             badge: Badge::None,
-            target: CardTarget::Uri("windowsdefender://family/"),
+            target: CardTarget::View(SecView::Family),
         },
         CardInfo {
             title: t!("Журнал защиты", "Protection history", ar: "محفوظات الحماية", ja: "保護の履歴", pt: "Histórico de proteção", zh: "保护历史记录", es: "Historial de protección", de: "Schutzverlauf", fr: "Historique de protection", tr: "Koruma geçmişi", tw: "保護歷程記錄", ko: "보호 기록", uk: "Журнал захисту", pl: "Historia ochrony").into(),
@@ -136,7 +140,8 @@ pub(super) const CARD_GAP: i32 = 14;
 
 pub(super) fn grid_cols(area_logical: i32) -> usize {
     match area_logical {
-        ..460 => 2,
+        ..315 => 1,
+        315..460 => 2,
         460..820 => 3,
         _ => 4,
     }
@@ -166,7 +171,7 @@ pub(crate) fn home_max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
     let ch_l = ch * 96 / dpi.max(1);
     let (l, r) = col(cw, dpi);
     let cols = grid_cols((r - l) * 96 / dpi.max(1));
-    let rows_n = 8usize.div_ceil(cols) as i32;
+    let rows_n = VIEWS.len().div_ceil(cols) as i32;
     let content_h = CARD_TOP + rows_n * CARD_H + (rows_n - 1) * CARD_GAP + 28;
     (content_h - ch_l).max(0)
 }
@@ -175,13 +180,13 @@ pub(crate) fn card_at(cw: i32, dpi: i32, scroll: i32, x: i32, y: i32) -> Option<
     if y < HEAD * dpi / 96 {
         return None;
     }
-    (0..8).find(|&i| {
+    (0..VIEWS.len()).find(|&i| {
         let r = card_rect(i, cw, dpi, scroll * dpi / 96);
         x >= r.left && x < r.right && y >= r.top && y < r.bottom
     })
 }
 
-pub(crate) fn click_card(hwnd: HWND, idx: usize) -> bool {
+pub(crate) fn click_card(_hwnd: HWND, idx: usize) -> bool {
     let list = shown_cards();
     let Some(c) = list.get(idx) else { return false };
     match c.target {
@@ -189,9 +194,6 @@ pub(crate) fn click_card(hwnd: HWND, idx: usize) -> bool {
             VIEW.set(v);
             true
         }
-        CardTarget::Uri(uri) => {
-            open_uri(hwnd, uri);
-            false
-        }
+
     }
 }

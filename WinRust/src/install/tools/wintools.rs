@@ -175,6 +175,7 @@ pub(crate) fn wt_install_selected(selected: WtSelection) -> Result<(), String> {
         return wt_uninstall();
     }
     tool_install("wintools.exe", &wt_dir(), None)?;
+    if selected.has(WtTool::Player) { ensure_player_runtime()?; } else { media_runtime::remove(); }
     winrust_common::wintools::save_to(&wt_selection_file(), selected)?;
     wt_sync_links(selected);
     soft("Open with", wt_sync_open_with(selected));
@@ -230,6 +231,7 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_sync_links(WtSelection::EMPTY);
     wt_open_without();
+    media_runtime::remove();
     tool_remove("wintools");
     Ok(())
 }

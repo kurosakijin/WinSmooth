@@ -1,15 +1,37 @@
 //! Defender status, threat history, scans and Windows security actions.
 
-use super::ops::{
-    dispatch_op, hvci_needs_restart, is_defender_uri, is_hvci_running_services,
-};
-use super::status::{
-    edge_pua_on, edge_smartscreen_on, fw_domain, fw_private, fw_public, hvci_on,
-    hvci_running, smartscreen_on,
-};
+use super::ops::{is_defender_uri, is_hvci_running_services};
 use super::wmi::{wmi_bool, wmi_connect_ns, wmi_first, wmi_i32_list, wmi_str, wmi_str_list, wmi_u8};
 use super::*;
 use std::sync::atomic::Ordering::SeqCst;
+
+fn display_time(stamp:String)->Option<String> {
+    use windows::Win32::{Foundation::{FILETIME,SYSTEMTIME},System::Time::{
+        FileTimeToSystemTime,SystemTimeToFileTime,SystemTimeToTzSpecificLocalTime}};
+    if stamp.len()!=25 || !stamp.is_ascii() || !matches!(stamp.as_bytes()[21], b'+'|b'-') {return None}
+    let part=|r:std::ops::Range<usize>| stamp[r].parse::<u16>().ok();
+    let date=SYSTEMTIME {wYear:part(0..4)?,wMonth:part(4..6)?,wDay:part(6..8)?,
+        wHour:part(8..10)?,wMinute:part(10..12)?,wSecond:part(12..14)?,..Default::default()};
+    let offset=stamp[21..].parse::<i64>().ok()?;
+    let (mut file,mut utc,mut local)=(FILETIME::default(),SYSTEMTIME::default(),SYSTEMTIME::default());
+    unsafe {
+        SystemTimeToFileTime(&date,&mut file).ok()?;
+        let ticks=((file.dwHighDateTime as u64)<<32)|file.dwLowDateTime as u64;
+        let raw=ticks.checked_add_signed(-offset*600_000_000)?;
+        file=FILETIME{dwHighDateTime:(raw>>32) as u32,dwLowDateTime:raw as u32};
+        FileTimeToSystemTime(&file,&mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None,&utc,&mut local).ok()?;
+    }
+    Some(format!("{:04}-{:02}-{:02}  {:02}:{:02}",local.wYear,local.wMonth,local.wDay,local.wHour,local.wMinute))
+}
+
+#[test]
+fn scan_times_handle_date_rollover_and_wmi_offsets() {
+    let utc=display_time("20261229183539.000000+000".into()).unwrap();
+    assert_eq!(display_time("20261230023539.000000+480".into()).as_ref(),Some(&utc));
+    assert_eq!(display_time("20261229133539.000000-300".into()).as_ref(),Some(&utc));
+    assert_eq!(display_time("****************.*****+***".into()),None);
+}
 
 pub(super) fn read_defender() {
     if DEF_READING.swap(true, SeqCst) {
@@ -18,8 +40,13 @@ pub(super) fn read_defender() {
     std::thread::spawn(|| {
         let mut st = DefState::default();
         if let Some(svc) = wmi_connect_ns(DEFENDER_NS) {
-            if let Some(cs) = wmi_first(&svc, "SELECT IsTamperProtected, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureVersion FROM MSFT_MpComputerStatus") {
+            if let Some(cs) = wmi_first(&svc, "SELECT IsTamperProtected, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureVersion, AMEngineVersion, AMProductVersion, QuickScanEndTime, FullScanEndTime, AntivirusSignatureLastUpdated FROM MSFT_MpComputerStatus") {
                 st.available = true;
+                st.engine=wmi_str(&cs,"AMEngineVersion");
+                st.platform=wmi_str(&cs,"AMProductVersion");
+                st.last_quick=wmi_str(&cs,"QuickScanEndTime").and_then(display_time);
+                st.last_full=wmi_str(&cs,"FullScanEndTime").and_then(display_time);
+                st.last_update=wmi_str(&cs,"AntivirusSignatureLastUpdated").and_then(display_time);
                 st.tamper = wmi_bool(&cs, "IsTamperProtected").unwrap_or(false);
                 st.realtime = wmi_bool(&cs, "RealTimeProtectionEnabled");
                 st.behavior = wmi_bool(&cs, "BehaviorMonitorEnabled");
@@ -95,60 +122,14 @@ pub(super) fn read_threats() {
 }
 
 
-pub(crate) fn open_uri(hwnd: HWND, uri: &str) {
-    if !is_defender_uri(uri) {
-        return;
-    }
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    unsafe { ShellExecuteW(hwnd, wide("open").as_ptr(), wide(uri).as_ptr(), null(), null(), SW_SHOWNORMAL) };
-}
-
-pub(super) fn blocked_text() -> String {
-    t!("Заблокировано политикой или защитой от подделки", "Blocked by policy or Tamper Protection", ar: "محظور بواسطة النهج أو الحماية من العبث", ja: "ポリシーまたは改ざん防止でブロックされました", pt: "Bloqueado por política ou proteção contra violação", zh: "被策略或篡改防护阻止", es: "Bloqueado por directiva o protección contra alteraciones", de: "Durch Richtlinie oder Manipulationsschutz blockiert", fr: "Bloqué par une stratégie ou la protection contre les falsifications", tr: "İlke veya kurcalama koruması tarafından engellendi", tw: "已遭原則或竄改防護封鎖", ko: "정책 또는 변조 방지로 차단됨", uk: "Заблоковано політикою або захистом від підробки", pl: "Zablokowane przez zasady lub ochronę przed naruszeniami").into()
-}
-
-pub(crate) fn toggle(op: Op) {
-    let applied = t!("Применено", "Applied", ar: "تم التطبيق", ja: "適用しました", pt: "Aplicado", zh: "已应用", es: "Aplicado", de: "Übernommen", fr: "Appliqué", tr: "Uygulandı", tw: "已套用", ko: "적용됨", uk: "Застосовано", pl: "Zastosowano").to_string();
-    match op {
-        Op::FwDomain => if let Some(on) = fw_domain() { dispatch_op(SecOp::Firewall { profile: 1, on: !on }, applied, blocked_text()); },
-        Op::FwPrivate => if let Some(on) = fw_private() { dispatch_op(SecOp::Firewall { profile: 2, on: !on }, applied, blocked_text()); },
-        Op::FwPublic => if let Some(on) = fw_public() { dispatch_op(SecOp::Firewall { profile: 4, on: !on }, applied, blocked_text()); },
-        Op::SmartScreen => {
-            if sys::dword(HKEY_LOCAL_MACHINE, SYSTEM_POL, "EnableSmartScreen") == Some(0) {
-                note(blocked_text());
-            } else if let Some(on) = smartscreen_on() {
-                dispatch_op(SecOp::SmartScreen(!on), applied, blocked_text());
-            }
+pub(crate) fn open_uri(_hwnd: HWND, uri: &str) {
+    if !is_defender_uri(uri) { return; }
+    let route=uri.to_owned();
+    std::thread::spawn(move||{
+        if !sys::launch_uri(&route) {
+            note("Windows Security is unavailable. Check the installed Windows components.".into());
         }
-        Op::MemoryIntegrity => {
-            if let Some(on) = hvci_on() {
-                let target = !on;
-                let msg = if hvci_needs_restart(Some(target), hvci_running()) {
-                    t!("Применено — требуется перезагрузка", "Applied — restart required", ar: "تم التطبيق — يلزم إعادة التشغيل", ja: "適用しました — 再起動が必要です", pt: "Aplicado — reinicialização necessária", zh: "已应用 — 需要重启", es: "Aplicado — es necesario reiniciar", de: "Übernommen — Neustart erforderlich", fr: "Appliqué — redémarrage requis", tr: "Uygulandı — yeniden başlatma gerekiyor", tw: "已套用 — 需要重新啟動", ko: "적용됨 — 다시 시작 필요", uk: "Застосовано — потрібне перезавантаження", pl: "Zastosowano — wymagane ponowne uruchomienie").into()
-                } else {
-                    t!("Применено — перезагрузка не требуется", "Applied — no restart needed", ar: "تم التطبيق — لا حاجة إلى إعادة التشغيل", ja: "適用しました — 再起動は不要です", pt: "Aplicado — não precisa reiniciar", zh: "已应用 — 无需重启", es: "Aplicado — no es necesario reiniciar", de: "Übernommen — kein Neustart nötig", fr: "Appliqué — aucun redémarrage requis", tr: "Uygulandı — yeniden başlatma gerekmiyor", tw: "已套用 — 無需重新啟動", ko: "적용됨 — 다시 시작 불필요", uk: "Застосовано — перезавантаження не потрібне", pl: "Zastosowano — bez ponownego uruchamiania").into()
-                };
-                dispatch_op(SecOp::MemoryIntegrity(target), msg, blocked_text());
-            }
-        }
-        Op::EdgeSmartScreen => {
-            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled").is_some() {
-                note(blocked_text());
-            } else if let Some(on) = edge_smartscreen_on() {
-                let ok = sys::set_hkcu_dword(EDGE_SMARTSCREEN_KEY, "", u32::from(!on));
-                note(if ok { applied } else { blocked_text() });
-            }
-        }
-        Op::EdgePua => {
-            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled").is_some() {
-                note(blocked_text());
-            } else if let Some(on) = edge_pua_on() {
-                let ok = sys::set_hkcu_dword(EDGE_PUA_KEY, "", u32::from(!on));
-                note(if ok { applied } else { blocked_text() });
-            }
-        }
-        _ => {}
-    }
+    });
 }
 
 /// Runs MpCmdRun in the background, one at a time, and says in the bottom bar how it ended.

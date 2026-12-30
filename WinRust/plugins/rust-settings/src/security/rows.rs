@@ -28,10 +28,37 @@ pub(crate) fn rows() -> Vec<Row> {
     let open_win = t!("В Безопасности Windows", "In Windows Security", ar: "في أمان Windows", ja: "Windows セキュリティで", pt: "No Segurança do Windows", zh: "在 Windows 安全中心", es: "En Seguridad de Windows", de: "In Windows-Sicherheit", fr: "Dans Sécurité Windows", tr: "Windows Güvenliği'nde", tw: "在 Windows 安全性中", ko: "Windows 보안에서", uk: "У Безпеці Windows", pl: "W Zabezpieczeniach Windows");
     let unknown = t!("Неизвестно", "Unknown", ar: "غير معروف", ja: "不明", pt: "Desconhecido", zh: "未知", es: "Desconocido", de: "Unbekannt", fr: "Inconnu", tr: "Bilinmiyor", tw: "未知", ko: "알 수 없음", uk: "Невідомо", pl: "Nieznane");
 
+    let status=|value:Option<bool>|value.map_or_else(||unknown.into(),on_label);
+    let official=|label:&str,uri:&'static str| Row::Item(label.into(),open_win.into(),Cmd::DefenderUri(uri));
+    let details=|value:&Option<String>|value.clone().unwrap_or_else(||unknown.into());
     match VIEW.get() {
+        SecView::Account => vec![
+            Row::Header("Sign-in and account security".into()),
+            official("Review account protection","windowsdefender://account/"),
+            catalog::link("Your info","Manage this Windows account",16),
+            Row::Info("Dynamic lock".into(),if sys::dword(HKEY_CURRENT_USER,r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon","EnableGoodbye")==Some(1) {"On"} else {"Off or unavailable"}.into()),
+            official("Windows Security notifications","windowsdefender://settings/"),
+        ],
+        SecView::Health => {
+            let mut rows=vec![Row::Header("Health report".into()),
+                official("Review device performance and health","windowsdefender://perfhealth/"),
+                Row::Info("Security Center".into(),if super::status::security_center() {"Available"} else {"Unavailable"}.into()),
+                Row::Info("Antivirus".into(),health(4)),Row::Info("Firewall".into(),health(1)),
+                Row::Header("Storage capacity".into())];
+            rows.extend(about_storage_rows());
+            rows.extend([catalog::link("Windows Update","Available updates",WU_PAGE),
+                catalog::link("Power & battery","Power mode and storage",2)]);
+            rows
+        }
+        SecView::Family=>vec![
+            Row::Header("Family safety".into()),
+            official("Manage family protection","windowsdefender://family/"),
+            catalog::link("Accounts","Windows accounts on this PC",16),
+            catalog::link("App permissions","Camera, microphone and location",36),
+            official("Manage security providers","windowsdefender://providers/"),
+        ],
         SecView::Home => vec![],
         SecView::Threats => {
-            let realtime_off = sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Real-Time Protection"), "DisableRealtimeMonitoring") == Some(1);
             let version = def.version.clone()
                 .or_else(|| sys::string(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Signature Updates"), "AVSignatureVersion"))
                 .unwrap_or_else(|| unknown.into());
@@ -58,8 +85,13 @@ pub(crate) fn rows() -> Vec<Row> {
                 (Some(_), false) => on_label(true),
                 (None, _) => unknown.into(),
             };
-            let rt_val = if def.available { mp_val(def.realtime) } else { on_label(!realtime_off) };
+            let rt_val = mp_val(def.realtime);
             let mut rows = vec![
+                Row::Header("Current threats".into()),
+                official("Review current threats","windowsdefender://threat/"),
+                Row::Info("Last quick scan".into(),details(&def.last_quick)),
+                Row::Info("Last full scan".into(),details(&def.last_full)),
+                Row::Item("Protection history".into(),"Recent detections".into(),Cmd::Advanced(advanced::Action::History)),
                 Row::Header(t!("Защита", "Protection", ar: "الحماية", ja: "保護", pt: "Proteção", zh: "保护", es: "Protección", de: "Schutz", fr: "Protection", tr: "Koruma", tw: "保護", ko: "보호", uk: "Захист", pl: "Ochrona").into()),
                 Row::Info(t!("Антивирус", "Antivirus", ar: "برنامج مكافحة الفيروسات", ja: "ウイルス対策", pt: "Antivírus", zh: "防病毒", es: "Antivirus", de: "Virenschutz", fr: "Antivirus", tr: "Virüsten koruma", tw: "防毒", ko: "바이러스 백신", uk: "Антивірус", pl: "Antywirus").into(), health(4)),
                 Row::Info(t!("Версия вирусных баз", "Virus definitions", ar: "تعريفات الفيروسات", ja: "ウイルス定義", pt: "Definições de vírus", zh: "病毒定义版本", es: "Definiciones de virus", de: "Virendefinitionen", fr: "Définitions de virus", tr: "Virüs tanımları", tw: "病毒定義", ko: "바이러스 정의", uk: "Вірусні бази", pl: "Definicje wirusów").into(), version),
@@ -92,6 +124,14 @@ pub(crate) fn rows() -> Vec<Row> {
                 }
                 None => {}
             }
+            rows.extend([
+                Row::Header("Security intelligence".into()),
+                Row::Info("Last update".into(),details(&def.last_update)),
+                Row::Info("Engine version".into(),details(&def.engine)),
+                Row::Info("Platform version".into(),details(&def.platform)),
+                official("Security providers","windowsdefender://providers/"),
+                official("Windows Security settings","windowsdefender://settings/"),
+            ]);
             rows.push(Row::Item(t!("Управление исключениями…", "Manage exclusions…", ar: "إدارة الاستثناءات…", ja: "除外の管理…", pt: "Gerenciar exclusões…", zh: "管理排除项…", es: "Administrar exclusiones…", de: "Ausschlüsse verwalten …", fr: "Gérer les exclusions…", tr: "Dışlamaları yönet…", tw: "管理排除項目…", ko: "제외 관리…", uk: "Керування винятками…", pl: "Zarządzaj wykluczeniami…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exclusions/")));
             rows.push(Row::Item(t!("Защита от вымогателей…", "Ransomware protection…", ar: "الحماية من برامج الفدية…", ja: "ランサムウェアの防止…", pt: "Proteção contra ransomware…", zh: "勒索软件防护…", es: "Protección contra ransomware…", de: "Ransomware-Schutz …", fr: "Protection contre les rançongiciels…", tr: "Fidye yazılımı koruması…", tw: "勒索軟體防護…", ko: "랜섬웨어 방지…", uk: "Захист від програм-вимагачів…", pl: "Ochrona przed oprogramowaniem wymuszającym okup…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://ransomwareprotection/")));
             rows
@@ -99,18 +139,18 @@ pub(crate) fn rows() -> Vec<Row> {
         SecView::Firewall => vec![
             Row::Header(t!("Профили сети", "Network profiles", ar: "ملفات تعريف الشبكة", ja: "ネットワーク プロファイル", pt: "Perfis de rede", zh: "网络配置文件", es: "Perfiles de red", de: "Netzwerkprofile", fr: "Profils réseau", tr: "Ağ profilleri", tw: "網路設定檔", ko: "네트워크 프로필", uk: "Профілі мережі", pl: "Profile sieci").into()),
             Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", de: "Status", fr: "État", tr: "Durum", tw: "狀態", ko: "상태", uk: "Стан", pl: "Stan").into(), health(1)),
-            Row::Switch(t!("Сеть домена", "Domain network", ar: "شبكة المجال", ja: "ドメイン ネットワーク", pt: "Rede de domínio", zh: "域网络", es: "Red de dominio", de: "Domänennetzwerk", fr: "Réseau de domaine", tr: "Etki alanı ağı", tw: "網域網路", ko: "도메인 네트워크", uk: "Мережа домену", pl: "Sieć domeny").into(), fw_domain, Op::FwDomain),
-            Row::Switch(t!("Частная сеть", "Private network", ar: "الشبكة الخاصة", ja: "プライベート ネットワーク", pt: "Rede privada", zh: "专用网络", es: "Red privada", de: "Privates Netzwerk", fr: "Réseau privé", tr: "Özel ağ", tw: "私人網路", ko: "개인 네트워크", uk: "Приватна мережа", pl: "Sieć prywatna").into(), fw_private, Op::FwPrivate),
-            Row::Switch(t!("Общедоступная сеть", "Public network", ar: "الشبكة العامة", ja: "パブリック ネットワーク", pt: "Rede pública", zh: "公用网络", es: "Red pública", de: "Öffentliches Netzwerk", fr: "Réseau public", tr: "Ortak ağ", tw: "公用網路", ko: "공용 네트워크", uk: "Загальнодоступна мережа", pl: "Sieć publiczna").into(), fw_public, Op::FwPublic),
+            Row::Item(t!("Сеть домена", "Domain network", ar: "شبكة المجال", ja: "ドメイン ネットワーク", pt: "Rede de domínio", zh: "域网络", es: "Red de dominio", de: "Domänennetzwerk", fr: "Réseau de domaine", tr: "Etki alanı ağı", tw: "網域網路", ko: "도메인 네트워크", uk: "Мережа домену", pl: "Sieć domeny").into(), status(fw_domain()), Cmd::DefenderUri("windowsdefender://network/")),
+            Row::Item(t!("Частная сеть", "Private network", ar: "الشبكة الخاصة", ja: "プライベート ネットワーク", pt: "Rede privada", zh: "专用网络", es: "Red privada", de: "Privates Netzwerk", fr: "Réseau privé", tr: "Özel ağ", tw: "私人網路", ko: "개인 네트워크", uk: "Приватна мережа", pl: "Sieć prywatna").into(), status(fw_private()), Cmd::DefenderUri("windowsdefender://network/")),
+            Row::Item(t!("Общедоступная сеть", "Public network", ar: "الشبكة العامة", ja: "パブリック ネットワーク", pt: "Rede pública", zh: "公用网络", es: "Red pública", de: "Öffentliches Netzwerk", fr: "Réseau public", tr: "Ortak ağ", tw: "公用網路", ko: "공용 네트워크", uk: "Загальнодоступна мережа", pl: "Sieć publiczna").into(), status(fw_public()), Cmd::DefenderUri("windowsdefender://network/")),
             Row::Header(t!("Дополнительно", "More options", ar: "خيارات إضافية", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션", uk: "Додатково", pl: "Więcej opcji").into()),
             Row::Item(t!("Параметры брандмауэра…", "Firewall settings…", ar: "إعدادات جدار الحماية…", ja: "ファイアウォール設定…", pt: "Configurações do firewall…", zh: "防火墙设置…", es: "Configuración del firewall…", de: "Firewalleinstellungen …", fr: "Paramètres du pare-feu…", tr: "Güvenlik duvarı ayarları…", tw: "防火牆設定…", ko: "방화벽 설정…", uk: "Параметри брандмауера…", pl: "Ustawienia zapory…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://network/")),
         ],
         SecView::AppBrowser => vec![
             Row::Header(t!("Репутация и защита от нежелательных программ", "Reputation-based protection", ar: "الحماية المستندة إلى السمعة", ja: "評価ベースの保護", pt: "Proteção baseada em reputação", zh: "基于声誉的保护", es: "Protección basada en reputación", de: "Reputationsbasierter Schutz", fr: "Protection basée sur la réputation", tr: "İtibar tabanlı koruma", tw: "信譽評等式防護", ko: "평판 기반 보호", uk: "Захист на основі репутації та від небажаних програм", pl: "Ochrona oparta na reputacji").into()),
-            Row::Switch(t!("SmartScreen (приложения и файлы)", "SmartScreen (apps and files)", ar: "SmartScreen (التطبيقات والملفات)", ja: "SmartScreen (アプリとファイル)", pt: "SmartScreen (aplicativos e arquivos)", zh: "SmartScreen（应用和文件）", es: "SmartScreen (aplicaciones y archivos)", de: "SmartScreen (Apps & Dateien)", fr: "SmartScreen (applications et fichiers)", tr: "SmartScreen (uygulamalar ve dosyalar)", tw: "SmartScreen（應用程式與檔案）", ko: "SmartScreen(앱 및 파일)", uk: "SmartScreen (програми та файли)", pl: "SmartScreen (aplikacje i pliki)").into(), smartscreen_on, Op::SmartScreen),
+            Row::Item(t!("SmartScreen (приложения и файлы)", "SmartScreen (apps and files)", ar: "SmartScreen (التطبيقات والملفات)", ja: "SmartScreen (アプリとファイル)", pt: "SmartScreen (aplicativos e arquivos)", zh: "SmartScreen（应用和文件）", es: "SmartScreen (aplicaciones y archivos)", de: "SmartScreen (Apps & Dateien)", fr: "SmartScreen (applications et fichiers)", tr: "SmartScreen (uygulamalar ve dosyalar)", tw: "SmartScreen（應用程式與檔案）", ko: "SmartScreen(앱 및 파일)", uk: "SmartScreen (програми та файли)", pl: "SmartScreen (aplikacje i pliki)").into(), status(smartscreen_on()), Cmd::DefenderUri("windowsdefender://smartscreenpua/")),
             Row::Item(t!("Блокировка нежелательных приложений (PUA)", "Block potentially unwanted apps (PUA)", ar: "حظر التطبيقات غير المرغوب فيها محتملًا (PUA)", ja: "望ましくない可能性のあるアプリ (PUA)", pt: "Bloquear apps potencialmente indesejados (PUA)", zh: "阻止潜在不需要的应用 (PUA)", es: "Bloquear apps no deseadas (PUA)", de: "Unerwünschte Apps blockieren (PUA)", fr: "Bloquer les applications indésirables (PUA)", tr: "İstenmeyebilecek uygulamaları engelle (PUA)", tw: "封鎖潛在不需要的應用程式 (PUA)", ko: "사용자 동의 없이 설치되는 앱 차단(PUA)", uk: "Блокування потенційно небажаних програм (PUA)", pl: "Blokuj potencjalnie niechciane aplikacje (PUA)").into(), pua_on().map_or_else(|| unknown.into(), on_label), Cmd::DefenderUri("windowsdefender://smartscreenpua/")),
-            Row::Switch("SmartScreen (Microsoft Edge)".into(), edge_smartscreen_on, Op::EdgeSmartScreen),
-            Row::Switch("SmartScreen PUA (Microsoft Edge)".into(), edge_pua_on, Op::EdgePua),
+            Row::Item("SmartScreen (Microsoft Edge)".into(), status(edge_smartscreen_on()), Cmd::DefenderUri("windowsdefender://appbrowser/")),
+            Row::Item("SmartScreen PUA (Microsoft Edge)".into(), status(edge_pua_on()), Cmd::DefenderUri("windowsdefender://appbrowser/")),
             Row::Header(t!("Дополнительно", "More options", ar: "خيارات إضافية", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션", uk: "Додатково", pl: "Więcej opcji").into()),
             Row::Item(t!("Интеллектуальное управление приложениями…", "Smart App Control…", ar: "Smart App Control…", ja: "スマート アプリ コントロール…", pt: "Controle Inteligente de Aplicativos…", zh: "智能应用控制…", es: "Control inteligente de aplicaciones…", de: "Intelligente App-Steuerung …", fr: "Contrôle intelligent des applications…", tr: "Akıllı Uygulama Denetimi…", tw: "智慧應用程式控制…", ko: "스마트 앱 제어…", uk: "Інтелектуальне керування програмами…", pl: "Inteligentna kontrola aplikacji…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://smartapp/")),
             Row::Item(t!("Защита от эксплойтов…", "Exploit protection…", ar: "الحماية من الاستغلال…", ja: "エクスプロイト保護…", pt: "Proteção contra explorações…", zh: "漏洞利用防护…", es: "Protección contra vulnerabilidades…", de: "Exploit-Schutz …", fr: "Protection contre les exploits…", tr: "Açık koruması…", tw: "弱點防護…", ko: "악용 방지…", uk: "Захист від експлойтів…", pl: "Ochrona przed programami wykorzystującymi luki…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exploitprotection/")),
@@ -123,14 +163,14 @@ pub(crate) fn rows() -> Vec<Row> {
             } else {
                 t!("Целостность памяти", "Memory integrity", ar: "تكامل الذاكرة", ja: "メモリ整合性", pt: "Integridade da memória", zh: "内存完整性", es: "Integridad de memoria", de: "Speicherintegrität", fr: "Intégrité de la mémoire", tr: "Bellek bütünlüğü", tw: "記憶體完整性", ko: "메모리 무결성", uk: "Цілісність пам'яті", pl: "Integralność pamięci")
             };
-            let lsa = sys::dword(HKEY_LOCAL_MACHINE, LSA_KEY, "RunAsPPL").is_some_and(|v| v != 0);
-            let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1);
+            let lsa = sys::dword(HKEY_LOCAL_MACHINE, LSA_KEY, "RunAsPPL").map(|v| v != 0);
+            let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled").map(|v|v==1);
             vec![
                 Row::Header(t!("Изоляция ядра", "Core isolation", ar: "عزل النواة", ja: "コア分離", pt: "Isolamento de núcleo", zh: "内核隔离", es: "Aislamiento del núcleo", de: "Kernisolierung", fr: "Isolation du noyau", tr: "Çekirdek yalıtımı", tw: "核心隔離", ko: "코어 격리", uk: "Ізоляція ядра", pl: "Izolacja rdzenia").into()),
-                Row::Switch(hvci_label.into(), hvci_on, Op::MemoryIntegrity),
-                Row::Info(t!("Защита LSA", "LSA protection", ar: "حماية LSA", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호", uk: "Захист LSA", pl: "Ochrona LSA").into(), on_label(lsa)),
+                Row::Item(hvci_label.into(), status(hvci_on()), Cmd::DefenderUri("windowsdefender://coreisolation/")),
+                Row::Info(t!("Защита LSA", "LSA protection", ar: "حماية LSA", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호", uk: "Захист LSA", pl: "Ochrona LSA").into(), status(lsa)),
                 Row::Header(t!("Аппаратная защита", "Hardware security", ar: "أمان الأجهزة", ja: "ハードウェア セキュリティ", pt: "Segurança de hardware", zh: "硬件安全", es: "Seguridad de hardware", de: "Hardware-Sicherheit", fr: "Sécurité matérielle", tr: "Donanım güvenliği", tw: "硬體安全性", ko: "하드웨어 보안", uk: "Апаратний захист", pl: "Zabezpieczenia sprzętowe").into()),
-                Row::Info(t!("Безопасная загрузка", "Secure Boot", ar: "التمهيد الآمن", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅", uk: "Безпечне завантаження", pl: "Bezpieczny rozruch").into(), on_label(sec_boot)),
+                Row::Info(t!("Безопасная загрузка", "Secure Boot", ar: "التمهيد الآمن", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅", uk: "Безпечне завантаження", pl: "Bezpieczny rozruch").into(), status(sec_boot)),
                 Row::Info("TPM".into(), tpm().map_or_else(|| t!("Нет", "None", ar: "لا شيء", ja: "なし", pt: "Ausente", zh: "无", es: "No hay", de: "Keins", fr: "Absent", tr: "Yok", tw: "無", ko: "없음", uk: "Немає", pl: "Brak").into(), String::from)),
                 Row::Header(t!("Дополнительно", "More options", ar: "خيارات إضافية", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션", uk: "Додатково", pl: "Więcej opcji").into()),
                 Row::Item(t!("Изоляция ядра и безопасность устройства…", "Core isolation & device security…", ar: "عزل النواة وأمان الجهاز…", ja: "コア分離とデバイス セキュリティ…", pt: "Isolamento de núcleo e segurança…", zh: "内核隔离与设备安全…", es: "Aislamiento del núcleo y seguridad…", de: "Kernisolierung & Gerätesicherheit …", fr: "Isolation du noyau et sécurité…", tr: "Çekirdek yalıtımı ve cihaz güvenliği…", tw: "核心隔離與裝置安全性…", ko: "코어 격리 및 장치 보안…", uk: "Ізоляція ядра та безпека пристрою…", pl: "Izolacja rdzenia i zabezpieczenia urządzenia…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://coreisolation/")),

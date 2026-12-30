@@ -23,6 +23,10 @@
 extern crate winrust_common;
 mod handlers;
 use handlers::*;
+mod about;
+mod advanced;
+#[path = "../../wintools/src/encoding.rs"] mod encoding;
+mod recording;
 mod audio;
 mod backdrop;
 mod bright;
@@ -115,8 +119,8 @@ fn main() {
     winrust_common::style::popups::install();
     winrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = winrust_common::launch::args().collect();
-    if args.get(1).map(String::as_str) == Some("--sec") {
-        std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    if args.get(1).map(String::as_str) == Some("--update-setting") {
+        std::process::exit(if advanced::commit(&args[2..]) { 0 } else { 1 });
     }
     if args.get(1).map(String::as_str) == Some("--set-dns") {
         std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
@@ -190,7 +194,7 @@ fn main() {
         instance::register(hwnd);
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
         // GetDpiForSystem reads the primary monitor: if the window opened on another monitor with its own scale, follow it at once
-        let win_dpi = GetDpiForWindow(hwnd) as i32;
+        let win_dpi = chrome::fit_dpi(hwnd, GetDpiForWindow(hwnd) as i32, None).0;
         if win_dpi > 0 && win_dpi != dpi {
             APP.with_borrow_mut(|a| a.dpi = win_dpi);
             refresh_fonts();
@@ -223,7 +227,8 @@ fn main() {
         }
         overview::refresh(); bt::refresh(ping);
         if let Some(page) = start {
-            goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+            if page == WU_PAGE { sidebar::category(hwnd,11); }
+            else { goto(hwnd, page); }
             if dev_action.is_some() { rows::handle_dev_notice(); }
             if let Some(q) = app_query.as_deref() {
                 apply_app_query(hwnd, q);

@@ -32,7 +32,46 @@ pub fn question(st: &State, id: &str) -> String {
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    use crate::desktops::{self, Tool::*};
+    let action = |glyph, label: &str, tool| i(glyph, label, Act::DesktopTool(tool));
+    let d = &st.desktops;
     match m {
+        Menu::DesktopTools(index) => {
+            let n = *index;
+            let mut v = vec![action(g::EDIT, "Rename", Rename(n))];
+            if n > 0 { v.push(action(g::LEFT, "Move left", Shift(n, n - 1))); }
+            if n + 1 < d.len() { v.push(action(g::RIGHT, "Move right", Shift(n, n + 1))); }
+            if crate::update::paired() {
+                v.push(action(g::PICTURE, "Choose background", Picture(n)));
+                if st.cfg.general.desktops.get(n).is_some_and(|p| !p.picture.is_empty()) {
+                    v.push(action(g::PICTURE, "Use Windows background", Reset(n)));
+                }
+            }
+            if d.len() > 1 {
+                v.push(None);
+                v.push(bad(g::CLOSE, "Close desktop", Act::RemoveDesktop(n)));
+            }
+            v
+        }
+        Menu::WindowTools(hwnd) => {
+            let h = *hwnd;
+            let Some(w) = st.wins.iter().find(|w| w.hwnd == h) else { return vec![] };
+            let mut v = vec![];
+            for n in (0..d.len()).filter(|&n| n != d.current) {
+                v.push(action(g::WINDOW, &format!("Move to {}", desktops::label(st, n)), Move(h, n)));
+            }
+            if d.len() < desktops::LIMIT { v.push(action(g::ADD, "Move to new desktop", Move(h, d.len()))); }
+            v.push(if d.shared(w) { action(g::UNPIN, "Only on this desktop", Share(h)) }
+                else { action(g::PIN, "Show on all desktops", Share(h)) });
+            for (n, screen) in st.displays.iter().enumerate().filter(|(_, s)| s.id != w.monitor) {
+                v.push(action(g::RIGHT, &format!("Move to display {}  ({} × {})", n + 1, screen.w, screen.h), Monitor(h, screen.id)));
+            }
+            if !w.exe.is_empty() {
+                v.push(None);
+                v.push(action(g::APPS, if desktops::marked(st, &w.exe) { "Remove from game list" } else { "Add to game list" }, Game(h)));
+            }
+            v
+        }
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
@@ -48,6 +87,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
+            if let Some(w) = st.windows_on(id, monitor).first() {
+                v.push(i(g::WINDOW, "Window options", Act::Open(What::Menu(Menu::WindowTools(w.hwnd)))));
+            }
             if windows > 1 {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));

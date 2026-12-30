@@ -220,7 +220,13 @@ fn rows(l: &mut List, p: Page) {
                 l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
                 l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             }
-            l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            l.section("Gaming");
+            l.toggle("Gaming mode", "Hide the taskbar on the game's full-screen display and reduce animation", cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            if cfg.games.step_aside {
+                l.toggle("Windowed games", "Keep the taskbar available when playing in a window", cfg.games.windowed, |c| c.games.windowed ^= true);
+                l.toggle("Silence notifications", "Keep notifications in the notification centre while playing", cfg.games.silence, |c| c.games.silence ^= true);
+                l.note("To add a game, open Win+Tab and right-click its window.");
+            }
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -250,6 +256,11 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
+                for (i, screen) in st.displays.iter().enumerate().filter(|(_, s)| !s.primary) {
+                    l.switch(&format!("Display {}", i + 1), &format!("{} × {}", screen.w, screen.h),
+                        !cfg.bar.hidden_displays.contains(&screen.name),
+                        Act::DesktopTool(crate::desktops::Tool::Bar(screen.name.clone())));
+                }
                 l.pick(
                     tr("Open apps"),
                     tr("On the bar of each screen"),

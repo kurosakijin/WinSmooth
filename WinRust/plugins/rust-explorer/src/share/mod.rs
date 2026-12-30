@@ -1,5 +1,5 @@
 //! Share submenu: Windows 11 ModernSharing, the program that syncs the files (OneDrive), auto-detected apps (Telegram, LocalSend), and `share.txt` targets.
-mod cloud;
+pub(crate) mod cloud;
 mod config;
 mod system;
 

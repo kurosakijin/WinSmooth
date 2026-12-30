@@ -253,8 +253,11 @@ fn local_header(h: &mut Vec<u8>, name: &str, time: (u16, u16), method: u16, crc:
 
 /// (DOS time, DOS date) of the file's modification, in local time.
 pub fn dos_time(p: &Path) -> (u16, u16) {
+    dos_timestamp(fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()))
+}
+
+pub(crate) fn dos_timestamp(t: Option<std::time::Duration>) -> (u16, u16) {
     use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
-    let t = fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
     let Some(t) = t else { return (0, 0x21) };
     let ft100 = t.as_secs() * 10_000_000 + (t.subsec_nanos() / 100) as u64 + 116_444_736_000_000_000;
     let (ft, mut utc, mut st) = (FILETIME { dwLowDateTime: ft100 as u32, dwHighDateTime: (ft100 >> 32) as u32 }, unsafe { std::mem::zeroed::<SYSTEMTIME>() }, unsafe { std::mem::zeroed::<SYSTEMTIME>() });

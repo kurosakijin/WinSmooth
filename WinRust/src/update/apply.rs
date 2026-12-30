@@ -230,6 +230,8 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
             Err(e) => errs.push(e),
         }
     }
+    if wt_dir().join("wintools.exe").is_file() && wt_installed_selection().has_id("player")
+        && let Err(e)=ensure_player_runtime() {errs.push(e);}
     let widget = update_widget(work);
     match &widget {
         Some(Ok(true)) => done.push("view-bar-spotify.exe"),

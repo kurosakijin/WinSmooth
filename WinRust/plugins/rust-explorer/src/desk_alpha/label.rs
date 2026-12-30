@@ -73,6 +73,12 @@ unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont_for_dpi(key.dpi), &key.text, max_w, key.lines, pad)?;
     let shadow = crate::desktop::shadow::desktop_label_shadows();
     let mut final_px = composite_label(&alpha_mask, bw as usize, bh as usize, shadow).into_boxed_slice();
+    if key.black {
+        for p in &mut final_px {
+            let shadow = (*p >> 24) - (*p & 255);
+            *p = (*p & 0xff00_0000) | (shadow * 0x010101);
+        }
+    }
     let mut gp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(bw, bh, bw * 4, PX_PARGB, final_px.as_mut_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return None; }
     Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, used: next_label_tick(), _buf: final_px })
@@ -84,7 +90,11 @@ fn evict_cutoff(ticks: &mut [u64], evict: usize) -> u64 {
 }
 
 pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8, dpi: u32) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
-    let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines, dpi };
+    colored_label(text, max_w, font_px, lines, dpi, false)
+}
+
+pub(super) unsafe fn colored_label(text: &str, max_w: i32, font_px: f32, lines: u8, dpi: u32, black: bool) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
+    let key = LabelKey { black, text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines, dpi };
     if let Some(hit) = LABELS.with_borrow_mut(|m| m.get_mut(&key).map(|c| { c.used = next_label_tick(); (c.gp, c.w, c.h, c.text_h, c.pad) })) {
         return Some(hit);
     }

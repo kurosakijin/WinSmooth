@@ -197,9 +197,7 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
     use windows_sys::Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_NO_BUFFERING, CopyFileExW};
     unsafe extern "system" fn cb(_total: i64, done: i64, _st: i64, _sd: i64, _id: u32, _r: u32, _s: *mut core::ffi::c_void, _d: *mut core::ffi::c_void, data: *const core::ffi::c_void) -> u32 {
         let (prog, last) = unsafe { &mut *(data as *mut (&Progress, u64)) };
-        prog.bytes.fetch_add(copied_step(last, done), Relaxed);
-        // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
-        if !prog.wait() { 1 } else { 0 }
+        u32::from(!prog.account(copied_step(last, done)))
     }
     let (from, to) = (long_path(src), long_path(dst));
     let run = |flags: u32, state: &mut (&Progress, u64)| -> std::io::Result<()> {
@@ -221,7 +219,7 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
     }
     match result {
         Ok(()) => {
-            p.bytes.fetch_add(size.saturating_sub(state.1), Relaxed); // empty files and anything the callback did not report
+            p.account(size.saturating_sub(state.1));
             Ok(())
         }
         Err(e) => {
@@ -253,7 +251,7 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
     let then_delete = cut.is_some();
     let what = if then_delete { t!("Перемещение", "Moving", ar: "جارٍ النقل", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення", pl: "Przenoszenie") } else { t!("Копирование", "Copying", ar: "جارٍ النسخ", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання", pl: "Kopiowanie") }.to_string();
     let source = from.first().and_then(|p| p.parent()).filter(|parent| from.iter().all(|p| p.parent() == Some(parent)));
-    let short = |p: &std::path::Path|p.file_name().unwrap_or_else(||p.as_os_str()).to_string_lossy().into_owned();
+    let short = |p: &std::path::Path|p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
     let route = (source.map_or_else(|| format!("{} items", from.len()), short), short(&to));
     spawn_job(h, what.to_owned(), Some(route), move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
 }

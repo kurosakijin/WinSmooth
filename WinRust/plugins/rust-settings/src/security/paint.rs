@@ -76,12 +76,10 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
             }
             let hot = a.hover == Some(i);
             glass::with_canvas(dc, |g| {
-                glass::card(g, r, t, rd(28));
-                if hot {
-                    glass::chosen(g, r, t, rd(28));
-                }
+                glass::fill_rounded_on(g,r,t.card,1.0,rd(8));
+                if hot { glass::fill_rounded_on(g,r,t.fg,0.055,rd(8)); }
             });
-            draw_card_art(dc, r, i, c.badge, matches!(c.target, CardTarget::Uri(_)), a.dpi, t.card, glyph, if hot { t.accent } else { hint });
+            draw_card_art(dc, r, i, c.badge, false, a.dpi, t.card, glyph, if hot { t.accent } else { hint });
 
             // Title (13.5px Semibold, fixed 2-line slot so every subtitle aligns horizontally across the row).
             // A localized title that needs a third line steps down `TITLE_SIZES` and, failing that, is cut behind

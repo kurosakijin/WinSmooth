@@ -20,7 +20,7 @@ pub(crate) struct App {
     pub(crate) page: usize,
     pub(crate) filled: Vec<usize>, // the pages read after the start, see FILL_TIMER
     pub(crate) hub: usize,
-    pub(crate) network_section: Option<bool>,
+    pub(crate) network_section: Option<&'static str>,
     pub(crate) breadcrumb: std::cell::Cell<Option<windows_sys::Win32::Foundation::RECT>>,
     pub(crate) history: Vec<(bool, usize, usize, i32)>,
     pub(crate) home: bool, // the overview is on screen instead of `page`
@@ -55,11 +55,11 @@ pub(crate) struct App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-pub(crate) const PAGE_KEYS: [&[&str]; 41] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper", "lockscreen"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey"], &["winrust", "updater"], &["about"], &["accounts", "yourinfo"], &["dateandtime", "region", "language"], &["gaming"], &["accessibility", "easeofaccess"], &["notifications"], &["focus"], &["share"], &["multitasking"],
+pub(crate) const PAGE_KEYS: [&[&str]; 62] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper", "lockscreen"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender", "rustdefender", "rust-defender", "windowsdefender"], &["shortcut", "hotkey"], &["winrust", "updater"], &["about"], &["accounts", "yourinfo"], &["dateandtime", "region", "language"], &["gaming"], &["accessibility", "easeofaccess"], &["notifications"], &["focus"], &["share"], &["multitasking"],
     &["mouse", "mousetouchpad", "devices-mouse", "easeofaccess-mouse", "mousepointer"],
     &["keyboard", "easeofaccess-keyboard"],
     &["printers"],
-    &["easeofaccess-visualeffects", "easeofaccess-display", "visualeffects", "textcursor"],
+    &["easeofaccess-visualeffects", "visualeffects", "textcursor"],
     &["easeofaccess-audio"],
     &["regionformat", "regionformatting"],
     &["typing", "devices-typing", "typing-advanced"],
@@ -73,6 +73,27 @@ pub(crate) const PAGE_KEYS: [&[&str]; 41] = [&["display"], &["sound"], &["power"
     &["devices-touchpad", "touchpad"],
     &["filetypes"],
     &["windowsupdate-history", "updatehistory"],
+    &["mobile-devices"],
+    &["camera"],
+    &["network-dialup"],
+    &["easeofaccess-display"],
+    &["easeofaccess-mousepointer"],
+    &["easeofaccess-magnifier"],
+    &["easeofaccess-colorfilter"],
+    &["easeofaccess-highcontrast"],
+    &["easeofaccess-narrator"],
+    &["easeofaccess-closedcaptioning"],
+    &["easeofaccess-speechrecognition"],
+    &["easeofaccess-eyecontrol"],
+    &["windowsupdate-pause"],
+    &["windowsupdate-options"],
+    &["windowsinsider"],
+    &["advanced-apps"],
+    &["appactions"],
+    &["appsforwebsites"],
+    &["videoplayback"],
+    &["system-resume"],
+    &["drivers", "device-manager", "hardware-devices"],
 ];
 
 pub(crate) const NET_PAGE: usize = 3;
@@ -105,7 +126,7 @@ impl AppOrder {
 pub(crate) static APP_ORDER: std::sync::Mutex<AppOrder> = std::sync::Mutex::new(AppOrder::Name);
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-pub(crate) const ICONS: [(&str, u32); 41] = [
+pub(crate) const ICONS: [(&str, u32); 62] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -147,8 +168,30 @@ pub(crate) const ICONS: [(&str, u32); 41] = [
     ("\u{EFA5}", rgb(99, 175, 242)),
     ("\u{E8A5}", rgb(99, 175, 242)),
     ("\u{E81C}", rgb(99, 175, 242)),
+    ("\u{E8EA}", rgb(99, 175, 242)),
+    ("\u{E722}", rgb(99, 175, 242)),
+    ("\u{E717}", rgb(99, 175, 242)),
+    ("\u{E8D2}", rgb(99, 175, 242)),
+    ("\u{E7C9}", rgb(99, 175, 242)),
+    ("\u{E71E}", rgb(99, 175, 242)),
+    ("\u{E790}", rgb(99, 175, 242)),
+    ("\u{E793}", rgb(99, 175, 242)),
+    ("\u{E8BD}", rgb(99, 175, 242)),
+    ("\u{E7F0}", rgb(99, 175, 242)),
+    ("\u{E720}", rgb(99, 175, 242)),
+    ("\u{E7B3}", rgb(99, 175, 242)),
+    ("\u{E769}", rgb(99, 175, 242)),
+    ("\u{E713}", rgb(99, 175, 242)),
+    ("\u{E716}", rgb(99, 175, 242)),
+    ("\u{E713}", rgb(99, 175, 242)),
+    ("\u{E8FB}", rgb(99, 175, 242)),
+    ("\u{E8A7}", rgb(99, 175, 242)),
+    ("\u{E714}", rgb(99, 175, 242)),
+    ("\u{E8EA}", rgb(99, 175, 242)),
+    ("\u{E772}", rgb(99, 175, 242)),
 ];
 
+pub(crate) const DRIVER_PAGE: usize = 61;
 pub(crate) const ROW_H: i32 = 52;
 pub(crate) const DETAIL_H: i32 = 34; // an expanded detail line of the Right-click menu page
 pub(crate) const DETAIL_INDENT: i32 = 26; // its extra left indent

@@ -50,7 +50,7 @@ unsafe fn of(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
 /// The box over the whole list, in the header `r` of the Name column; None = the list has no boxes.
 pub(crate) fn all_box(r: RECT) -> Option<RECT> {
     let files = ST.with(|c| c.try_borrow().is_ok_and(|st| !this_pc(&st.dir) || searching()));
-    (files && r.right - r.left >= sc(42)).then(|| row_box(r.left, r))
+    (on() && files && r.right - r.left >= sc(42)).then(|| row_box(r.left, r))
 }
 
 /// Whether every file and folder of `list` is selected. A group heading does not count.

@@ -47,7 +47,7 @@ pub(crate) fn is_off() -> bool {
 }
 
 fn is_media(p: &Path) -> bool {
-    super::is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts"].contains(&e.to_ascii_lowercase().as_str()))
+    super::is_pic(p) || winrust_common::media_formats::media(p)
 }
 
 /// Whether the file is on this disk, or only in the cloud: reading it would download it (#134), but the cloud has a small picture of it.

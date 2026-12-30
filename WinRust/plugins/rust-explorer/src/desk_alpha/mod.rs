@@ -47,7 +47,7 @@ impl Surface {
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
-struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8, dpi: u32 }
+struct LabelKey { black: bool, text: String, max_w: i32, px10: i32, lines: u8, dpi: u32 }
 struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 

@@ -56,6 +56,12 @@ pub(crate) fn parent(page: usize) -> usize {
         29 | 30 => 7,
         25 | 27 | 28 => 9,
         36 => 10,
+        41 | 42 => 2,
+        43 => 3,
+        44..=52 => 9,
+        53..=55 => 11,
+        56..=60 => 5,
+        DRIVER_PAGE => 1,
         40 => 11,
         WALL_PAGE => 4,
         DEFAULT_APPS_PAGE => 5,
@@ -65,7 +71,7 @@ pub(crate) fn parent(page: usize) -> usize {
 }
 
 pub(crate) fn has_overview(i: usize) -> bool {
-    matches!(i, 0..=5 | 7 | 9 | 10 | 12)
+    matches!(i, 0..=5 | 7 | 9..=12)
 }
 
 pub(crate) unsafe fn category(hwnd: HWND, i: usize) {
@@ -122,18 +128,13 @@ fn search_placeholder_for(l: winrust_common::Lang) -> &'static str {
 
 fn search_placeholder_rect(cw: i32, dpi: i32) -> RECT {
     let (sp, p) = (search_pill(cw, dpi), |v: i32| v * dpi / 96);
-    RECT { left: sp.left + p(30), right: sp.right - p(52), ..sp }
-}
-
-fn search_hint_rect(cw: i32, dpi: i32) -> RECT {
-    let (sp, p) = (search_pill(cw, dpi), |v: i32| v * dpi / 96);
-    RECT { left: sp.right - p(50), right: sp.right - p(10), ..sp }
+    RECT { left: sp.left + p(40), right: sp.right - p(16), ..sp }
 }
 
 /// The text field inside the pill.
 pub(super) fn field(cw: i32, dpi: i32) -> RECT {
     let (r, p) = (search_pill(cw, dpi), |v: i32| v * dpi / 96);
-    RECT { left: r.left + p(30), top: r.top + p(6), right: r.right - p(12), bottom: r.bottom - p(5) }
+    RECT { left: r.left + p(40), top: r.top + p(6), right: r.right - p(12), bottom: r.bottom - p(5) }
 }
 
 fn user_pill(_ch: i32, dpi: i32) -> RECT {
@@ -259,7 +260,20 @@ fn account_photo() -> Option<String> {
 }
 
 fn user_name() -> String {
-    std::env::var("USERNAME").unwrap_or_default()
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        #[link(name = "Secur32")]
+        unsafe extern "system" {
+            fn GetUserNameExW(format: i32, name: *mut u16, len: *mut u32) -> u8;
+        }
+        let mut name = [0u16; 512];
+        let mut len = name.len() as u32;
+        if unsafe { GetUserNameExW(3, name.as_mut_ptr(), &mut len) } != 0 && len > 0 {
+            String::from_utf16_lossy(&name[..len as usize])
+        } else {
+            std::env::var("USERNAME").unwrap_or_default()
+        }
+    }).clone()
 }
 
 pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, searching: bool, ink: &mut Ink) {
@@ -271,9 +285,10 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, searc
     let lg = header(a.dpi);
     let (sp, us, foot) = (search_pill(cw, a.dpi), user_pill(ch, a.dpi), ch - p(FOOT));
     let tint = |c: u32| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { c } else { mix(c, rgb(255, 255, 255), 0.3) };
-    let row = |i: usize| RECT { left: p(16), top: p(NAV_TOP + NAV_H * i as i32) - scroll, right: p(SIDE - 4), bottom: p(NAV_TOP + NAV_H * (i as i32 + 1) - 3) - scroll };
+    let row = |i: usize| RECT { left: p(16), top: p(NAV_TOP + NAV_H * i as i32) - scroll, right: p(SIDE - 4), bottom: p(NAV_TOP + NAV_H * (i as i32 + 1) - 4) - scroll };
     let shown = |r: &RECT| r.bottom > p(NAV_TOP) && r.top < foot;
     let categories = a.nav_query.trim().is_empty();
+    let illustrated = categories && !t.square && !t.themed;
     let current = |i: usize, e: &find::Hit| if categories { a.hub == i } else { !a.home && e.page == a.page && e.name.is_empty() };
     unsafe {
         let badges: Vec<(usize, overview::Badge, i32)> = list.iter().enumerate().filter(|(i, e)| e.name.is_empty() && shown(&row(*i))).filter_map(|(i, e)| {
@@ -299,10 +314,9 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, searc
             glass::fill_rounded_on(g, us, t.fg, 0.055 * hot(Nav::User), rd(6));
         });
         header::labels(ink, lg, a.dpi, t);
-        ink.icon(14.0, "\u{E721}", RECT { right: sp.left + p(30), ..sp }, t.dim, DT_CENTER);
+        ink.icon(14.0, "\u{E721}", RECT { right: sp.left + p(40), ..sp }, t.dim, DT_CENTER);
         if !searching {
             ink.body(13.5, search_placeholder_for(lang!()), search_placeholder_rect(cw, a.dpi), t.dim, DT_LEFT);
-            ink.body(12.0, "Ctrl+K", search_hint_rect(cw, a.dpi), t.dim, DT_RIGHT);
         }
         let user = user_name();
         let face = RECT { right: us.left + p(60), ..us };
@@ -336,11 +350,12 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, searc
             for (i, e) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
                 if current(i, e) {
                     let r = row(i);
-                    glass::fill_rounded_on(g, r, t.fg, if t.light { 0.055 } else { 0.085 }, rd(5));
-                    glass::fill_rounded_on(g, RECT { left: r.left, right: r.left + p(3), top: r.top + p(7), bottom: r.bottom - p(7) }, t.accent, 1.0, rd(3));
+                    glass::fill_rounded_on(g, r, t.fg, if t.light { 0.055 } else { 0.06 }, rd(5));
+                    glass::fill_rounded_on(g, RECT { left: r.left, right: r.left + p(3), top: r.top + p(10), bottom: r.bottom - p(10) }, t.accent, 1.0, rd(3));
                 } else {
                     glass::fill_rounded_on(g, row(i), t.fg, 0.07 * hot(Nav::Item(i)), rd(5));
                 }
+                if illustrated { glass::category_icon(g, row(i), i, a.dpi); }
             }
             for (i, b, w) in &badges {
                 match b {
@@ -354,7 +369,12 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, searc
             let r = row(i);
             let (glyph, color) = if categories { (CATEGORIES[i].1, CATEGORIES[i].2) } else { ICONS[e.page] };
             let on = current(i, e);
-            ink.icon(18.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, tint(color), DT_CENTER);
+            let icon = RECT { left: r.left + p(10), right: r.left + p(30), ..r };
+            if illustrated && matches!(i, 2 | 11) {
+                ink.icon(14.0, glyph, icon, rgb(255,255,255), DT_CENTER);
+            } else if !illustrated || i >= 12 {
+                ink.icon(18.0, glyph, icon, tint(color), DT_CENTER);
+            }
             let room = badges.iter().find(|b| b.0 == i).map_or(0, |b| b.2 + p(6));
             let name = if categories { CATEGORIES[i].0.to_string() } else { line_text(e, &list, &a.pages) };
             ink.body(14.0, &name, RECT { left: r.left + p(44), right: r.right - p(8) - room, ..r }, if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.8) }, DT_LEFT);
@@ -458,14 +478,8 @@ mod tests {
             let dc = CreateCompatibleDC(null_mut());
             for dpi in [96, 120, 144, 192] {
                 let pr = search_placeholder_rect(1024 * dpi / 96, dpi);
-                let hr = search_hint_rect(1024 * dpi / 96, dpi);
-                assert!(pr.right <= hr.left, "placeholder overlaps Ctrl+K at dpi={dpi}");
                 let body_px = (13.5 * dpi as f32 / 96.0).round() as i32;
-                let hint_px = (12.0 * dpi as f32 / 96.0).round() as i32;
                 let body_font = CreateFontW(-body_px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()) as isize;
-                let hint_font = CreateFontW(-hint_px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()) as isize;
-                let hint_w = text_width(dc, hint_font, "Ctrl+K");
-                assert!(hint_w <= hr.right - hr.left, "Ctrl+K clipped at dpi={dpi}: {hint_w} > {}", hr.right - hr.left);
                 for l in langs {
                     let s = search_placeholder_for(l);
                     let w = text_width(dc, body_font, s);
@@ -473,7 +487,6 @@ mod tests {
                     assert!(w <= avail, "{l:?} ({s:?}) clipped at dpi={dpi}: {w}px > {avail}px");
                 }
                 DeleteObject(body_font as _);
-                DeleteObject(hint_font as _);
             }
             DeleteDC(dc);
         }

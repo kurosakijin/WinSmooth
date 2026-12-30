@@ -76,7 +76,7 @@ pub(super) fn spawn_job(h: isize, what: String, route: Option<(String, String)>,
         let p = p.clone();
         move || {
             // repaint the status line a few times a second while the job runs
-            while RUNNING.load(Relaxed) {
+            while JOB.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|job| Arc::ptr_eq(job, &p)) {
                 unsafe { crate::ui::status_dirty(h as _) };
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }

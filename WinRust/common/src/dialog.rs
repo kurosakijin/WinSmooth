@@ -2,6 +2,7 @@
 mod glass;
 mod paint;
 mod ui;
+pub use paint::control_face;
 pub use ui::{ask, ask_with_theme, paint_preview, paint_preview_with_theme};
 
 /// Optional appearance override so `rust-settings` dialogs inherit its theme/glass surfaces without changing standalone callers.

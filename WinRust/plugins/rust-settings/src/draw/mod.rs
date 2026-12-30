@@ -33,18 +33,22 @@ pub(crate) struct Theme {
 
 pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom_bg: Option<u32>, aurora_on: bool, card: u32) -> Theme {
     use winrust_common::style as st;
+    let ink = |accent: u32| {
+        let [r,g,b,_] = accent.to_le_bytes().map(u32::from);
+        if 299*r + 587*g + 114*b > 140_000 { rgb(0,0,0) } else { rgb(255,255,255) }
+    };
     let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
     let (glass, light, white) = (glass::use_aurora(s, aurora_on), s.light(), rgb(255, 255, 255));
     if !glass {
         let bg = glass::solid_base_color(p.bg, custom_bg);
         let up = |t: f32| mix(bg, p.text, t);
-        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
+        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: ink(p.accent) };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
     let bg = glass::solid_base_color(if light { rgb(243, 243, 243) } else { rgb(32, 32, 32) }, custom_bg);
     let card = mix(bg, white, if light { 0.78 } else { 0.046 });
-    let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
-    Theme { bg, card, sep: mix(card, p.text, 0.085), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
+    let accent = if light { p.accent } else { mix(p.accent, white, 0.22) };
+    Theme { bg, card, sep: mix(card, p.text, 0.085), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: ink(accent) }
 }
 
 pub(super) fn theme() -> Theme {
@@ -116,7 +120,7 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 
 /// Return to the parent of a nested page.
 pub(super) fn show_back(a: &App) -> bool {
-    !a.home && ((a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
+    !a.home && a.page == TOPBAR_PAGE && !topbar_opts::is_home()
 }
 
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {

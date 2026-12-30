@@ -23,3 +23,66 @@ pub fn enabled() -> bool {
     }
     ON.load(Relaxed)
 }
+
+use std::time::Instant;
+use windows_sys::Win32::Foundation::HWND;
+
+pub const FADE_FRAME: usize = 0x57F1;
+
+/// Keep only the active item and the handful still fading out.
+pub struct Hover<T>(Vec<(T, f32, bool, Instant)>);
+
+impl<T: Copy + PartialEq> Hover<T> {
+    pub const fn new() -> Self { Self(Vec::new()) }
+
+    fn sample((_, start, on, at): &(T, f32, bool, Instant)) -> f32 {
+        let t = (at.elapsed().as_secs_f32() / if *on { 0.105 } else { 0.145 }).min(1.0);
+        let end = if *on { 1.0 } else { 0.0 };
+        end + (start - end) * (1.0 - t).powi(2)
+    }
+
+    pub fn set(&mut self, key: Option<T>) {
+        let now = Instant::now();
+        self.0.retain_mut(|e| {
+            let value = Self::sample(e);
+            let on = Some(e.0) == key;
+            if on != e.2 { *e = (e.0, value, on, now); }
+            on || value > 0.0
+        });
+        if let Some(k) = key && !self.0.iter().any(|e| e.2) {
+            self.0.push((k, 0.0, true, now));
+        }
+    }
+
+    pub fn amount(&self, key: T, hot: bool) -> f32 {
+        let end = if hot {1.0} else {0.0};
+        self.0.iter().find(|e| e.0 == key && e.2 == hot && enabled()).map_or(end, Self::sample)
+    }
+
+    pub fn step(&mut self, window: isize) -> Vec<T> {
+        let mut dirty = Vec::new();
+        let animate = enabled();
+        let mut running = false;
+        self.0.retain(|e| {
+            dirty.push(e.0);
+            let moving = animate && Self::sample(e) != if e.2 {1.0} else {0.0};
+            running |= moving;
+            moving || e.2
+        });
+        if running {
+            unsafe { crate::frames::next(window as HWND, FADE_FRAME); }
+        }
+        dirty
+    }
+}
+
+impl<T: Copy + PartialEq> Default for Hover<T> {
+    fn default() -> Self { Self::new() }
+}
+
+pub fn track_leave(window: isize) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE};
+    let mut event = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE, hwndTrack: window as HWND, dwHoverTime: 0 };
+    unsafe { TrackMouseEvent(&mut event); }
+}

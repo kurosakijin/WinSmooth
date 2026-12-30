@@ -26,6 +26,7 @@ pub struct Progress {
     cancel: AtomicBool, // the dialog's Cancel button / Esc: every job stops at its next step
     pause: AtomicBool, // the dialog's Pause button: workers wait at the next step
     conflicts: Conflicts,
+    pacer: bandwidth::Pacer,
     started: Instant,
     paused_at_ms: AtomicU64, // when the pause began (milliseconds since `started`; 0 = running)
     paused_total_ms: AtomicU64, // all completed pauses, so speed and ETA ignore paused time
@@ -37,7 +38,7 @@ impl Progress {
             what, current: Mutex::new(String::new()),
             files: 0.into(), total_files: 0.into(),
             bytes: 0.into(), total_bytes: 0.into(),
-            cancel: false.into(), pause: false.into(), conflicts: Conflicts::default(),
+            cancel: false.into(), pause: false.into(), conflicts: Conflicts::default(), pacer: bandwidth::Pacer::default(),
             started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(),
         })
     }
@@ -242,10 +243,13 @@ pub fn toggle_pause() -> bool {
 }
 
 
+pub(crate) mod bandwidth;
+mod recover; pub(crate) use recover::retry;
 mod archive;
 mod copy;
 mod delete;
 mod tar_rar;
+pub(crate) use tar_rar::browse;
 mod under;
 mod volume;
 mod walk;

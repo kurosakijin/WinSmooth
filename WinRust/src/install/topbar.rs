@@ -129,7 +129,11 @@ pub(crate) fn bar_install() -> Result<(), String> {
         if super::starts_at_logon("reshell", &rsh, "") { let _ = reg_del_val(RUN_KEY, "reshell"); }
         winrust_common::proc::kill_exe(&rsh);
         stop_bar(&legacy, false)?;
-        stop_smooth(&smooth)?;
+        // Older guards can outlive the supervisor's first restart delay.
+        if let Err(e) = stop_smooth(&smooth) {
+            if !winrust_common::settings::rust_shell() || !winrust_common::install::smooth_running() { return Err(e); }
+            stop_smooth(&smooth)?;
+        }
         put(&d.join("smooth.exe"), &smooth)?;
         let link = start_lnk("WinSmooth");
         if !link.exists() { soft("WinSmooth", shortcut(&link, &smooth, "")); }
@@ -150,6 +154,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         super::owned::remove_file(&legacy)?;
         unblock_start();
+        game_protocols(&smooth, true);
         lyrics_install(d);
         Ok(())
     })
@@ -166,7 +171,43 @@ fn unblock_start() {
     }
 }
 
+// Some debloat tools leave only the URL Protocol marker behind. Never take over a working association.
+fn game_protocols(exe: &Path, install: bool) {
+    use winrust_common::reg;
+    let packages = r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    if install && reg::subkeys(packages).iter().any(|s| s.starts_with("Microsoft.XboxGamingOverlay_")) { return; }
+    for (scheme, action) in [("ms-gamingoverlay", "--game-session"), ("ms-gamebar", "--gaming")] {
+        let key = format!(r"HKCU\Software\Classes\{scheme}");
+        let open = format!(r"{key}\shell\open\command");
+        let cmd = format!("\"{}\" {action}", exe.display());
+        if install {
+            let choice = format!(r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice");
+            if !reg::exists(&key, Some("URL Protocol")) || reg::exists(&choice, None)
+                || reg::exists(&format!(r"HKLM\Software\Classes\{scheme}"), None)
+                || !reg::subkeys(&key).is_empty() || reg::values(&key).len() != 1 { continue; }
+            soft(scheme, Journal::open(scheme, Vec::new).and_then(|j| {
+                if reg_get(&open, "")?.is_some() { return Ok(()); }
+                // The journal supports named values. Record ownership of the absent command before adding it.
+                j.set_reg(&open, "WinSmoothOwner", "REG_SZ", &cmd)?;
+                reg_add_str(&open, "", &cmd)
+            }));
+        } else if reg::get_text(&open, "WinSmoothOwner").as_deref() == Some(&cmd) {
+            soft(scheme, Journal::open(scheme, Vec::new).and_then(|j| {
+                if reg::get_text(&open, "").as_deref() == Some(&cmd) { reg_del_val(&open, "")?; }
+                j.give_back()?;
+                j.finish_if(true);
+                for path in [&open, &format!(r"{key}\shell\open"), &format!(r"{key}\shell")] {
+                    if !reg::values(path).is_empty() || !reg::subkeys(path).is_empty() { break; }
+                    reg_del_tree(path)?;
+                }
+                Ok(())
+            }));
+        }
+    }
+}
+
 pub(crate) fn bar_uninstall() -> Result<(), String> {
+    game_protocols(&bar_dir().join("smooth.exe"), false);
     stop_smooth(&bar_dir().join("smooth.exe"))?;
     if let Some(link) = super::tools::tool_link("topbar") { soft("WinSmooth", super::owned::remove_file(&link)); }
     unblock_start();

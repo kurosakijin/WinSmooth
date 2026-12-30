@@ -6,6 +6,8 @@ use windows_sys::Win32::Graphics::GdiPlus::*;
 use winrust_common::style::{self, Style};
 
 mod back;
+mod nav;
+pub(super) use nav::category_icon;
 pub(super) use back::{aurora_enabled, backdrop, dib, fade, reload_aurora, set_aurora_enabled, solid_base_color, use_aurora};
 
 const WHITE: u32 = 0xFF_FFFF;
@@ -192,33 +194,25 @@ pub(super) unsafe fn slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Opti
 }
 
 /// A switch that ends at `right`; `at` 0 (off) .. 1 (on), None: disabled. `warm`: the night light's amber knob.
-pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, dpi: i32, warm: bool) {
+pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, dpi: i32, _warm: bool) {
     let p = |v: i32| v * dpi / 96;
-    let (w, h, rd) = (p(42), p(24), |v: i32| if t.square { 0 } else { v });
-    let r = RECT { left: right - w, top: cy - h / 2, right, bottom: cy - h / 2 + h };
+    let (w, h) = (p(40), p(20));
+    let r = RECT { left: right - w, top: cy - h/2, right, bottom: cy - h/2 + h };
+    let v = at.unwrap_or(0.0).clamp(0.0, 1.0);
+    let opacity = if at.is_some() { 1.0 } else { 0.4 };
+    let knob_color = t.on_accent;
+    let knob = p(12);
+    let gap = (h - knob) / 2;
+    let left = r.left + gap + ((w-h) as f32 * v).round() as i32;
+    let k = RECT { left, right: left + knob, top: r.top + gap, bottom: r.top + gap + knob };
     unsafe {
-        let Some(at) = at else {
-            fill_rounded_on(g, r, t.fg, 0.08, rd(h));
-            let k = RECT { left: r.left + p(2), top: r.top + p(2), right: r.left + h - p(2), bottom: r.bottom - p(2) };
-            return fill_rounded_on(g, k, t.fg, 0.25, rd(h - p(4)));
-        };
-        if t.themed {
-            let x = r.left + p(4) + ((w - h) as f32 * at) as i32;
-            let knob = RECT { left: x, top: r.top + p(4), right: x + h - p(8), bottom: r.bottom - p(4) };
-            fill_rounded_on(g, r, t.accent, at, rd(h));
-            outline(g, r, mix(t.dim, t.accent, at), 1.0, 1.0, rd(h));
-            return fill_rounded_on(g, knob, mix(t.dim, t.bg, at), 1.0, rd(h - p(8)));
-        }
-        fill_rounded_on(g, r, t.fg, 0.2 * (1.0 - at), rd(h));
-        let end = if warm { rgb(255, 205, 140) } else { blue(t).1 };
-        gradient(g, r, argb(t.accent, at), argb(mix(t.accent, end, if warm { 0.75 } else { 0.35 }), at), rd(h), true);
-        let x = r.left + p(2) + ((w - h) as f32 * at) as i32;
-        let knob = if warm { mix(WHITE, rgb(255, 232, 196), at) } else { WHITE };
-        fill_rounded_on(g, RECT { left: x, top: r.top + p(2), right: x + h - p(4), bottom: r.bottom - p(2) }, knob, 1.0, rd(h - p(4)));
+        fill_rounded_on(g, r, t.fg, 0.035 * (1.0-v) * opacity, h);
+        outline(g, r, t.fg, 0.56 * (1.0-v) * opacity, (dpi as f32/96.0).max(1.0), h);
+        fill_rounded_on(g, r, t.accent, v * opacity, h);
+        fill_rounded_on(g, k, mix(t.dim, knob_color, v), opacity, knob);
     }
 }
 
-/// The colours of the sound's sliders: a tinted accent, the style's own accent on the square ones.
 pub(super) fn sound(t: &Theme) -> (u32, u32) {
     if t.square { blue(t) } else { (mix(t.accent, t.bg, 0.16), mix(t.accent, WHITE, 0.35)) }
 }

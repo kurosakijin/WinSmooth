@@ -8,6 +8,7 @@ use crate::{exact as fs, zipx::{safe_path, set_mtime, unused}};
 use std::{ffi::{CStr, c_char, c_int, c_void}, io::Write, path::{Path, PathBuf}, sync::{OnceLock, atomic::Ordering::Relaxed}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use windows_sys::{Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW}, w};
 
+pub(crate) mod browse;
 const ENDINGS: [&str; 10] = [".rar", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst"];
 const EOF: c_int = 1;
 const RETRY: c_int = -10;
@@ -47,6 +48,7 @@ library! {
     fn archive_entry_pathname_w(Entry) -> *const u16;
     fn archive_entry_hardlink_w(Entry) -> *const u16;
     fn archive_entry_filetype(Entry) -> u16;
+    fn archive_entry_size(Entry) -> i64;
     fn archive_entry_mtime(Entry) -> i64;
 }
 

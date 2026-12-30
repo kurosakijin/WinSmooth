@@ -6,20 +6,17 @@ use super::*;
 mod layout;
 mod paint;
 mod system;
+mod extra;
 mod state;
 
 use layout::{Layout, layout};
 pub(super) use paint::{connected_text, paint, subtitle, title};
-use state::{DISP, SNAP};
+use state::{DISP, SNAP, Snap};
 pub(super) use state::{Badge, badge, read_display, refresh, set_volume, take};
 
 pub(super) const WM_SNAP: u32 = 0x8000 + 5; // WM_APP + 5: a new `Snap` is in `NEW`
 const TOP: i32 = HEAD + 6;
 const GAP: i32 = 10;
-const PAD: i32 = 16;
-/// The tiles of the last card: the pages they open.
-const TILES: [usize; 4] = [SECURITY_PAGE, APPS_PAGE, MENU_PAGE, SHORTCUTS_PAGE];
-
 /// A clickable thing of the overview.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Part {
@@ -28,27 +25,26 @@ pub(super) enum Part {
     Device,
     NetworkSection(bool),
     Category(usize),
-    Bright,
-    /// Instead of the brightness on a display that has none to set.
-    Scale,
-    /// The k-th refresh rate shown.
-    Hz(usize),
-    Night,
-    Res,
-    Vol,
-    Out,
+    Recommended(usize),
+    StorageSummary,
+    HomeUpdate,
     Disk,
     Power,
-    Net,
-    Bt,
     Update,
     Check,
-    Tile(usize),
+    Radio(u8),
+    Section(usize, &'static str),
+    Action(&'static str),
+    DeviceTile(usize),
+    AddDevice,
+    Latest,
+    UpdateOffer,
+    Group(&'static str),
 }
 
 fn geometry(cw: i32, dpi: i32) -> Layout {
     let (l, r) = col(cw, dpi);
-    layout((r - l) * 96 / dpi.max(1), DISP.with_borrow(|d| d.segs.len()), bright::level().is_some())
+    layout((r - l) * 96 / dpi.max(1))
 }
 
 /// A layout rectangle on screen (device px).
@@ -81,16 +77,22 @@ pub(super) fn at(a: &App, cw: i32, x: i32, y: i32) -> Option<(usize, Part, RECT)
 }
 
 /// A click on a part.
-pub(super) unsafe fn press(hwnd: HWND, i: usize, part: Part, r: RECT, x: i32) {
+pub(super) unsafe fn press(hwnd: HWND, _i: usize, part: Part, r: RECT, x: i32) {
     unsafe {
         match part {
             Part::Device => goto(hwnd, ABOUT_PAGE),
             Part::NetworkSection(proxy) => {
                 goto(hwnd, NET_PAGE);
-                APP.with_borrow_mut(|a| a.network_section = Some(proxy));
+                APP.with_borrow_mut(|a| a.network_section = Some(if proxy { "Proxy" } else { "DNS" }));
                 network_section(hwnd);
             }
             Part::Category(i) => sidebar::category(hwnd, i),
+            Part::Recommended(page) => goto(hwnd, page),
+            Part::HomeUpdate => sidebar::category(hwnd, 11),
+            Part::Title(BT_PAGE) if r.bottom-r.top >= APP.with_borrow(|a| 60*a.dpi/96) && APP.with_borrow(|a| {
+                let p = |v| v * a.dpi / 96;
+                a.hub == 2 && r.right-r.left >= p(490) && (r.right-p(178)..r.right-p(46)).contains(&x)
+            }) => extra::press(hwnd, Part::AddDevice, r, x),
             Part::Title(p) => {
                 let origin = APP.with_borrow(|a| a.hub);
                 goto(hwnd, p);
@@ -98,23 +100,7 @@ pub(super) unsafe fn press(hwnd: HWND, i: usize, part: Part, r: RECT, x: i32) {
                     APP.with_borrow_mut(|a| if !a.home && a.page == p { a.hub = origin; });
                 }
             }
-            Part::Bright => start_drag(hwnd, Dial::Bright, r.left, r.right, x),
-            Part::Vol => start_drag(hwnd, Dial::Sound(audio::Src::Out), r.left, r.right, x),
-            Part::Hz(k) => {
-                if let Some(i) = DISP.with_borrow(|d| d.segs.get(k).copied()) {
-                    choose(hwnd, Op::Hz, i);
-                    read_display();
-                }
-            }
-            Part::Night => {
-                let last = sys::dword(HKEY_CURRENT_USER, ext::NIGHT, "LastKelvin").filter(|&k| k > 0).unwrap_or(4800);
-                ext::set_night(if ext::night_kelvin() > 0 { 0 } else { last });
-                DISP.with_borrow_mut(|d| d.night = ext::night_kelvin() > 0);
-            }
-            Part::Res => open_pick(hwnd, Op::Res, i, r),
-            Part::Scale => open_pick(hwnd, Op::Scale, i, r),
-            Part::Out => open_pick(hwnd, Op::OutDev, i, r),
-            Part::Disk => {
+            Part::Disk | Part::StorageSummary => {
                 goto(hwnd, 2);
                 APP.with_borrow_mut(|a| {
                     let rows = &a.pages[2].rows;
@@ -125,11 +111,9 @@ pub(super) unsafe fn press(hwnd: HWND, i: usize, part: Part, r: RECT, x: i32) {
                 clamp_scroll(hwnd, 0);
             }
             Part::Power => goto(hwnd, 2),
-            Part::Net => goto(hwnd, NET_PAGE),
-            Part::Bt => goto(hwnd, BT_PAGE),
-            Part::Update => goto(hwnd, WU_PAGE),
-            Part::Check => run_cmd(hwnd, "", Cmd::Check),
-            Part::Tile(k) => goto(hwnd, TILES[k]),
+            Part::Update => sidebar::category(hwnd, 11),
+            Part::Check => if wu::state().busy.is_none() { wu::check(ping); ping(); },
+            _ => extra::press(hwnd, part, r, x),
         }
     }
 }

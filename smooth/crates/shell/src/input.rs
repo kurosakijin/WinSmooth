@@ -806,7 +806,18 @@ impl App {
             return;
         }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.panel() == Some(&What::Switcher) && !keys::SWITCHING.load(Relaxed) {
+        if let Some(Field::DesktopName(i)) = self.st.field {
+            match k {
+                VK_ESCAPE => {
+                    self.st.field = None;
+                    self.st.drafts.remove(&Field::DesktopName(i));
+                    self.dirty |= topic::VIEW;
+                    return;
+                }
+                VK_RETURN => { self.set_field(None); self.dirty |= topic::VIEW; return; }
+                _ => {}
+            }
+        } else if self.shown.menu.is_none() && self.panel() == Some(&What::Switcher) && !keys::SWITCHING.load(Relaxed) {
             if k == VK_TAB { return self.choose(if shift { -1 } else { 1 }); }
             return self.switch_key(k);
         }
@@ -1142,6 +1153,14 @@ impl App {
                     }
                 }
             }
+            Key::SendDesktop(right) => {
+                self.refresh_switch_windows();
+                let d = &self.st.desktops;
+                if right || d.current > 0 {
+                    let to = if right { d.current + 1 } else { d.current - 1 };
+                    self.desktop_tool(crate::desktops::Tool::Move(wins::foreground(), to));
+                }
+            }
             Key::Desktop(vk) => {
                 let d = &self.st.desktops;
                 match VIRTUAL_KEY(vk) {
@@ -1221,6 +1240,10 @@ impl App {
             VK_L => return util::session::lock(),
             VK_UP | VK_DOWN if shift => return wins::stretch(k == VK_UP),
             VK_Z => return self.snap_picker(),
+            VK_LEFT | VK_RIGHT if shift => {
+                wins::displays::shift(wins::foreground(), k == VK_RIGHT);
+                return;
+            }
             VK_LEFT | VK_RIGHT => {
                 let front = wins::foreground();
                 let zone = if k == VK_LEFT { wins::snap::LEFT } else { wins::snap::RIGHT };
@@ -1265,12 +1288,9 @@ impl App {
                     if !util::run("wt.exe", "", admin) && !admin { util::open("powershell.exe"); }
                 });
             }
-            VK_R if shift => {
-                self.close(false);
-                return util::thread("recording-picker", wins::recording_picker);
-            }
+            VK_R if shift => return self.record_screen(),
             VK_S if shift => return self.screenshot(false),
-            VK_G => "ms-gamebar:",
+            VK_G => return self.game_overlay(),
             VK_I if crate::update::paired() => return self.system_settings(),
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",

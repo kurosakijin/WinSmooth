@@ -31,6 +31,7 @@ pub(super) fn fullscreen(h: HWND, on: bool) {
 }
 
 pub(super) fn layout(h: HWND) {
+    if winrust_common::media_library::visible() {redraw(h);return;}
     let screen = SCREEN_HWND.get() as HWND;
     if screen.is_null() {
         return;
@@ -49,13 +50,13 @@ pub(super) fn layout(h: HWND) {
         g.screen = r(0, 0, cx, cy - subs_h);
         g.subs = r(0, cy - subs_h, cx, cy);
     } else {
-        let bar_h = px(38);
+        let bar_h = px(54);
         g.bar = r(0, 0, cx, bar_h);
         unsafe {
             let dc = GetDC(h);
             let f = draw::Font::new(theme::ui_face(), 9, 400);
-            let mut x = px(8);
-            let (my, mh) = (px(6), px(26));
+            let mut x = px(57);
+            let (my, mh) = (px(10), px(34));
             for i in 0..g.menu.len() {
                 let tw = TITLES.with_borrow(|v| v.get(i).map(|s| draw::width(dc, s, &f)).unwrap_or(0));
                 let w = tw + px(24);
@@ -64,7 +65,7 @@ pub(super) fn layout(h: HWND) {
             }
             ReleaseDC(h, dc);
         }
-        let row_h = px(52);
+        let row_h = px(58);
         let row_top = cy - pad - row_h;
         let row_mid = row_top + row_h / 2;
         let seek_top = row_top - px(6) - px(26);
@@ -76,16 +77,14 @@ pub(super) fn layout(h: HWND) {
         g.screen = r(pad, content_top, screen_right.max(pad + px(80)), screen_bottom.max(content_top + px(60)));
         g.subs = r(pad, g.screen.bottom, screen_right.max(pad + px(80)), g.screen.bottom + subs_h);
         g.playlist = r(cx - pad - px(264), content_top, cx - pad, content_bottom);
-        g.seek = r(pad, seek_top, cx - pad, seek_top + px(26));
-        g.open_btn = r(pad, row_mid - px(19), pad + px(118), row_mid + px(19));
+        g.seek = r(pad + px(59), seek_top, cx - pad - px(59), seek_top + px(26));
+        g.open_btn = r(pad, row_mid - px(24), (cx/2-px(152)).max(pad+px(94)), row_mid + px(24));
         // the transport sits in the middle of the window
         let mid = cx / 2;
         g.play_btn = r(mid - px(24), row_mid - px(24), mid + px(24), row_mid + px(24));
         g.prev_btn = r(g.play_btn.left - px(8) - px(38), row_mid - px(19), g.play_btn.left - px(8), row_mid + px(19));
         g.next_btn = r(g.play_btn.right + px(8), row_mid - px(19), g.play_btn.right + px(8) + px(38), row_mid + px(19));
-        // right end: trash, volume, then time
-        g.time = r(cx - pad - px(106), row_top, cx - pad, row_top + row_h);
-        let vol_right = g.time.left - px(10);
+        let vol_right = cx - pad - px(8);
         g.vol = r(vol_right - px(72), row_mid - px(12), vol_right, row_mid + px(12));
         g.vol_icon = r(g.vol.left - px(6) - px(26), row_mid - px(14), g.vol.left - px(6), row_mid + px(14));
         g.trash_btn = r(g.vol_icon.left - px(8) - px(28), row_mid - px(14), g.vol_icon.left - px(8), row_mid + px(14));
@@ -135,6 +134,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     }
     let pt = (x, y);
     if y < g.bar.bottom {
+        if x<px(53){return Part::Library;}
+        if x>=g.bar.right-px(53){return Part::Fullscreen;}
+        if x>=g.bar.right-px(99){return Part::Queue;}
         for i in 0..g.menu.len() {
             if draw::inside(&g.menu[i], pt) {
                 return Part::Menu(i);
@@ -149,6 +151,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     }
     if draw::inside(&g.next_btn, pt) {
         return Part::Next;
+    }
+    for (by,rc) in super::library::skip_buttons(g) {
+        if draw::inside(&rc,pt){return Part::Skip(by);}
     }
     if draw::inside(&g.open_btn, pt) {
         return Part::Open;
@@ -235,9 +240,13 @@ pub(super) fn open_menu(h: HWND, i: usize) {
 
 pub(super) fn activate(h: HWND, part: Part) {
     match part {
+        Part::Skip(by) => super::media::seek_by(h,by),
+        Part::Library => super::library::show(h,None),
+        Part::Queue => {LIST_SHOWN.set(!LIST_SHOWN.get());layout(h);}
+        Part::Fullscreen => fullscreen(h,true),
         Part::Menu(i) => open_menu(h, i),
         Part::Open => {
-            if let Some(p) = open_file(h, FILTER) {
+            if let Some(p) = open_file(h, filter()) {
                 open_all(h, vec![p]);
             }
         }

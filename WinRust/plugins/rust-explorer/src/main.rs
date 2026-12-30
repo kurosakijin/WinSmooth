@@ -47,7 +47,7 @@ mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallp
 mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
-mod session;
+mod session; mod workspace;
 mod slideshow; // Windows' desktop slideshow, moved on while Explorer is not there to do it (#1934)
 mod desktop; mod desk_sys; mod fences; // desktop system rows + desktop fences
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
@@ -109,6 +109,20 @@ fn main() {
     runtime_guard::install();
     if winrust_common::launch::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&winrust_common::launch::args().nth(2).unwrap_or_default());
+    }
+    if winrust_common::launch::args().nth(1).as_deref() == Some("--open-item") {
+        let Some(path) = env::args_os().nth(2).map(PathBuf::from) else { return };
+        if !path.is_absolute() || !path.is_file() { return; }
+        if actions::open_media(&path) { return; }
+        sh::init();
+        unsafe {
+            ui::init_scale();
+            ui::gdiplus_start();
+            ownstyle::load();
+            ui::dark_mode();
+            actions::shell_execute_path(ptr::null_mut(),&path,None,false);
+        }
+        return;
     }
     let bin = bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t) && !is_network_address(t) && !is_home_address(t)) {

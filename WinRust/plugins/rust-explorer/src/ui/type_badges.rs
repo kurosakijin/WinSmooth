@@ -59,9 +59,9 @@ pub(crate) fn badge_for(name: &str, is_dir: bool, is_link: bool) -> Option<Badge
     let ext = Path::new(name).extension()?.to_str()?;
     if ext_in(ext, &["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "tif", "tiff", "avif", "heic", "heif", "svg", "raw", "dng", "cr2", "nef", "arw", "psd"]) {
         Some(BadgeKind::Image)
-    } else if ext_in(ext, &["mp4", "mkv", "mov", "avi", "webm", "wmv", "m4v", "flv", "ts", "mts", "m2ts", "mpg", "mpeg", "3gp"]) {
+    } else if ext_in(ext, winrust_common::media_formats::VIDEO) {
         Some(BadgeKind::Video)
-    } else if ext_in(ext, &["mp3", "wav", "flac", "ogg", "opus", "aac", "m4a", "wma", "aiff", "mid", "midi"]) {
+    } else if ext_in(ext, winrust_common::media_formats::AUDIO) || ext_in(ext,&["mid","midi","m3u","m3u8"]) {
         Some(BadgeKind::Audio)
     } else if ext_in(ext, &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "odt", "ods", "odp", "csv", "epub"]) {
         Some(BadgeKind::Document)
@@ -83,7 +83,7 @@ pub(crate) fn glyph(kind: BadgeKind) -> &'static str {
     }
 }
 
-fn glyph_color(kind: BadgeKind, light: bool) -> u32 {
+pub(super) fn glyph_color(kind: BadgeKind, light: bool) -> u32 {
     let tint = match kind {
         BadgeKind::Image => if light { rgb(24, 118, 210) } else { rgb(96, 198, 255) },
         BadgeKind::Video => if light { rgb(124, 58, 202) } else { rgb(194, 146, 255) },

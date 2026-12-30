@@ -108,12 +108,17 @@ pub use made::Made;
 mod names;
 mod pick;
 pub use pick::size_of;
+pub(crate) fn browsable(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) || crate::jobs::browse::supported(p)
+}
 mod read;
 mod write;
 #[cfg(test)]
 use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
+pub(crate) use read::Item;
+pub(crate) use write::dos_timestamp;
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};

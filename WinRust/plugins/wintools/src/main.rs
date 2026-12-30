@@ -12,7 +12,11 @@ mod look_order;
 mod notepad;
 mod notify;
 mod player;
+mod webview;
+mod encoding;
+mod record;
 mod redirect;
+use gui::w as wide;
 mod regedit;
 mod regperm;
 mod regsearch;
@@ -41,6 +45,15 @@ fn alone(name: &str, env: &[(&str, &str)]) -> bool {
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--record-monitor")) {
+        let monitor = std::env::args().nth(2).and_then(|arg| arg.parse().ok()).unwrap_or_default();
+        std::process::exit(record::run(monitor));
+    }
+    let mut preview=std::env::args_os().skip(1);
+    if preview.next().as_deref()==Some(std::ffi::OsStr::new("--video-thumbnail")) {
+        if let Some(path)=preview.next() {player::engine::thumbnail(std::path::Path::new(&path));}
+        return;
+    }
     winrust_common::style::popups::install();
     let mut args = std::env::args_os().skip(1);
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
@@ -70,6 +83,9 @@ fn main() {
     }
     theme::load();
     match tool.as_str() {
+        "webview" if file.as_deref()==Some(std::path::Path::new("--compatible")) =>
+            webview::open(rest.get(1).map(std::path::PathBuf::from),true),
+        "webview" => webview::open(file,false),
         "notepad" => notepad::run(file),
         "calc" => calc::run(),
         "regedit" => regedit::run(),

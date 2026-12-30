@@ -172,11 +172,29 @@ pub(crate) unsafe fn shell_execute_path(hw: HWND, path: &Path, params: Option<&s
         match plan_shell_verb(is_lnk(path), run_as_admin) {
             ShellVerbPlan::LinkRunAs => run_admin(hw, path, params),
             ShellVerbPlan::OpenThenDefault => {
+                let plain_file = params_w.is_none() && !is_lnk(path);
+                let choose = || {
+                    if hw.is_null() { crate::appchooser::choose(hw,path); }
+                    else { let _ = crate::wm::CHOOSE_APP.post(hw as isize, path.to_owned()); }
+                };
+                if plain_file && path.extension().is_some_and(|e| {
+                    let extension = w(&format!(".{}", e.to_string_lossy()));
+                    let mut n = 0;
+                    AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, extension.as_ptr(), ptr::null(), ptr::null_mut(), &mut n)
+                        == 0x80070483u32 as i32
+                }) && path.is_file() {
+                    choose();
+                    return;
+                }
                 let open = w("open");
                 let (ok, err) = exec_verb(hw, Some(&open), &file, params_ptr, dir_ptr, open_probe_flags());
                 if try_fallback_after_ex(ok, err) {
                     // a type that has no "open" verb keeps the default one
-                    let _ = exec_verb(hw, None, &file, params_ptr, dir_ptr, default_verb_flags(params_w.is_some()));
+                    let flags = default_verb_flags(params_w.is_some()) | if plain_file { SEE_MASK_FLAG_NO_UI } else { 0 };
+                    let (opened, reason) = exec_verb(hw, None, &file, params_ptr, dir_ptr, flags);
+                    if plain_file && !opened && reason == windows_sys::Win32::Foundation::ERROR_NO_ASSOCIATION && path.is_file() {
+                        choose();
+                    }
                 }
             }
         }

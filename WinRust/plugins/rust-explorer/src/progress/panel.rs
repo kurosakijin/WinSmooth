@@ -6,7 +6,7 @@ use std::rc::Rc;
 use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, GetMonitorInfoW, HDC, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Action { None, Pause, Details, Cancel, Reply(Choice), Previous, Next, Switch, Close, Confirm, Back }
+pub(super) enum Action { None, Pause, Details, Options, Cancel, Reply(Choice), Previous, Next, Switch, Close, Confirm, Back }
 
 #[derive(Clone)]
 enum Mode { Choose, Confirm, Checking(Rc<Lookup>), Requested, Manual }

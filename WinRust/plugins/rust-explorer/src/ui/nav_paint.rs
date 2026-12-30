@@ -49,8 +49,12 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let r = rc(sc(8), y, right, y + hgt);
             let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
             let p = press_t(5000 + i as i32);
-            if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
-            if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
+            let amount = th.max(ta).max(p);
+            if amount > 0.0 {
+                let tint = mix(mix(pal().hover, pal().active, ta / amount), pal().accent, 0.14 * p + 0.07 * th * ta);
+                super::paint::fill_opacity(dc, rc(r.left, y + sc(1), r.right, r.bottom - sc(1)), tint, sc(9), amount);
+                super::paint::fill_opacity(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), pal().accent, sc(3), ta);
+            }
             let label = labels::color(&it.path);
             let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
@@ -172,7 +176,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             let k = if grip || bar { -1 } else { nav_row_at(y).map_or(-1, |i| i as i32) };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
-            if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
+            if (NAVHOT.replace(k) != k) | (NAV_GRIP_HOT.replace(grip) != grip) { InvalidateRect(h, ptr::null(), 0); }
             // a pressed pin or favorite that moves past the drag distance is being dragged to another place in its list
             if let Some((i, y0, moving)) = NAVDRAG.get() {
                 if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {

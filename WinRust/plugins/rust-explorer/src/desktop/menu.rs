@@ -47,9 +47,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         viewmode::append(views);
         menu::submenu(menu, "\u{E890}", viewmode::title(), views);
         start_dir::append(menu, &dir);
+        crate::workspace::append(menu);
         match menu::track(h, menu) as usize {
             0 => {}
             1 => { ui::nav_refresh(); reload_kept(h); }
+            id if crate::workspace::run(h, id as i32) => {}
             id if id >= ownstyle::FIRST => ownstyle::pick(h, id),
             id if (start_dir::FIRST..=start_dir::LAST).contains(&id) => start_dir::pick(h, id, &dir),
             id => viewmode::pick(h, id),
@@ -109,13 +111,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         let views = CreatePopupMenu();
         viewmode::append(views);
-        menu::sep(views);
-        menu::item(views, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ar: "معاينة عند التمرير", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні", pl: "Podgląd po najechaniu"), !preview::is_off());
-        // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
-        menu::item(views, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ar: "العناصر المخفية", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи", pl: "Ukryte elementy"), SHOW_HIDDEN.load(Relaxed));
-        if SHOW_HIDDEN.load(Relaxed) {
-            menu::item(views, 66, "\u{E72E}", t!("Защищённые системные файлы", "Protected operating system files", ar: "ملفات نظام التشغيل المحمية", ja: "保護されたオペレーティング システム ファイル", pt: "Arquivos protegidos do sistema operacional", zh: "受保护的操作系统文件", cs: "Chráněné soubory operačního systému", es: "Archivos protegidos del sistema operativo", de: "Geschützte Systemdateien", fr: "Fichiers protégés du système d’exploitation", tr: "Korunan işletim sistemi dosyaları", tw: "受保護的作業系統檔案", ko: "보호된 운영 체제 파일", uk: "Захищені системні файли", pl: "Chronione pliki systemu operacyjnego"), SHOW_SYSTEM.load(Relaxed));
-        }
         menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ar: "فرز حسب", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", pl: "Sortuj według"), sort);
         let groups = CreatePopupMenu();
@@ -125,6 +120,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież"), false);
         menu::sep(m);
         common(m);
+        crate::workspace::append(m);
         menu::sep(m);
         let options = CreatePopupMenu();
         menu::item(options, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ar: "كل المجلدات في نافذة واحدة", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗", uk: "Усі теки в одному вікні", pl: "Wszystkie foldery w jednym oknie"), single_marker().exists());
@@ -191,6 +187,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ar: "التحديث", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити", pl: "Odśwież"), false);
         menu::sep(m);
         common(m);
+        crate::workspace::append(m);
         menu::sep(m);
         layouts_menu.append(m, layouts::Store::local());
         apps.append(m);
@@ -206,7 +203,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }
     let id = menu::track_at(h, m, at);
-    if apps.run(h, id) || choices.run_at(h, id, at) { return; }
+    if crate::workspace::run(h, id as i32) || apps.run(h, id) || choices.run_at(h, id, at) { return; }
     let dir = cur_dir();
     match id {
         _ if desk() && layouts_menu.handles(id) => return layouts_menu.run(h, id),

@@ -1,6 +1,5 @@
 //! What the overview shows: the selected display, and a `Snap` of everything slower to read.
 
-use super::layout::segments;
 use super::*;
 use std::sync::{
     Arc, Mutex,
@@ -11,12 +10,7 @@ use std::sync::{
 #[derive(Default, Clone)]
 pub(super) struct Disp {
     pub(super) name: String,
-    pub(super) cur: Option<display::Mode>,
-    pub(super) rates: Vec<u32>,
-    pub(super) segs: Vec<usize>,
-    pub(super) best: Option<(u32, u32)>,
-    pub(super) scale: String,
-    pub(super) night: bool,
+
 }
 
 #[derive(Default, Clone, PartialEq)]
@@ -29,6 +23,8 @@ pub(super) struct Net {
 /// The state of the other cards.
 #[derive(Default, Clone, PartialEq)]
 pub(super) struct Snap {
+    pub(super) wifi: Option<bool>,
+    pub(super) latest: bool,
     pub(super) net: Option<Net>, // the connection in use
     pub(super) disk: Option<(char, u64, u64)>, // the system drive: letter, free, total
     pub(super) power: String,
@@ -49,6 +45,7 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 
 impl Snap {
     fn read() -> Snap {
+        about::hardware();
         let up = net::adapters().into_iter().filter(|a| a.up).min_by_key(|a| a.internet != Some(true)); // the one that is online, not a virtual one
         let net = up.map(|a| Net {
             wifi: a.wifi,
@@ -59,6 +56,8 @@ impl Snap {
         let drives = power::drives();
         let disk = drives.iter().find(|d| d.0 == sys).or(drives.first()).copied();
         Snap {
+            wifi: wifi::radio().filter(|r|r.1).map(|r| r.0),
+            latest: sys::dword(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", "IsContinuousInnovationOptedIn") == Some(1),
             net,
             disk,
             power: [power::percent().map(|p| format!("{p}%")), Some(power::plan_text())].into_iter().flatten().collect::<Vec<_>>().join(" • "),
@@ -113,10 +112,7 @@ pub(crate) fn set_volume(v: f32) {
 
 /// Reads the selected display again: on opening the view and after a change of its mode.
 pub(crate) fn read_display() {
-    let cur = display::current();
-    let rates = cur.map_or(vec![], |c| display::rates_at(&display::modes(), c));
-    let segs = segments(&rates, cur.map_or(0, |c| c.hz));
-    let d = Disp { name: display::monitor_info().map_or(String::new(), |m| m.2), cur, rates, segs, best: display::preferred(), scale: scale_text(), night: ext::night_kelvin() > 0 };
+    let d = Disp { name: display::monitor_info().map_or(String::new(), |m| m.2) };
     DISP.set(d);
 }
 

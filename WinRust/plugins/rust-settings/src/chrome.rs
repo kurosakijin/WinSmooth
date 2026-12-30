@@ -5,7 +5,46 @@ use super::*;
 
 const BTN_W: i32 = 46;
 const BTN_H: i32 = 34;
-const MIN: (i32, i32) = (680, 440); // the smallest window, logical px
+const MIN: (i32, i32) = (680, 440);
+
+fn scaled_dpi(requested: i32, w: i32, h: i32) -> i32 {
+    let cap = ((w-24).max(1)*96/MIN.0).min((h-18).max(1)*96/MIN.1);
+    requested.min(cap).max(72)
+}
+
+pub(crate) fn fit_dpi(hwnd: HWND, dpi: i32, suggested: Option<RECT>) -> (i32, Option<RECT>) {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe {
+        let mon = match suggested {
+            Some(r) => MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),
+            None => MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+        };
+        let mut mi = MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetMonitorInfoW(mon,&mut mi) == 0 { return (dpi,suggested); }
+        let a = mi.rcWork;
+        let (w,h) = (a.right-a.left,a.bottom-a.top);
+        let dpi = scaled_dpi(dpi,w,h);
+        let rect = suggested.map(|r| {
+            if IsZoomed(hwnd) != 0 { return r; }
+            let width = (r.right-r.left).max(MIN.0*dpi/96).min(w);
+            let height = (r.bottom-r.top).max(MIN.1*dpi/96).min(h);
+            let left = r.left.clamp(a.left,a.right-width);
+            let top = r.top.clamp(a.top,a.bottom-height);
+            RECT { left, top, right:left+width, bottom:top+height }
+        });
+        (dpi,rect)
+    }
+}
+
+#[test]
+fn settings_fits_desktop_work_areas() {
+    for (w,h) in [(640,440),(800,560),(1024,720),(1280,672),(1366,720),(1920,1032),(3840,2070),(7680,4200),(1080,1860)] {
+        for dpi in [96,120,144,168,192,240,288,384] {
+            let d = scaled_dpi(dpi,w,h);
+            assert!(MIN.0*d/96 <= w && MIN.1*d/96 <= h && d <= dpi);
+        }
+    }
+}
 
 thread_local! {
     /// (the caption button under the pointer, the one held down) as HT* codes, 0: none.
@@ -105,7 +144,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
             WM_NCCALCSIZE => Some(calc_size(hwnd, wp, lp)),
             WM_NCHITTEST => Some(hit(hwnd, wp, lp)),
             WM_GETMINMAXINFO => {
-                let dpi = APP.with(|a| a.try_borrow().map_or(96, |a| a.dpi.max(96)));
+                let dpi = APP.with(|a| a.try_borrow().map_or(96, |a| a.dpi.max(72)));
                 (*(lp as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: MIN.0 * dpi / 96, y: MIN.1 * dpi / 96 };
                 Some(0)
             }

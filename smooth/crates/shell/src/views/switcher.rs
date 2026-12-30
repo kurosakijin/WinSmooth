@@ -107,12 +107,13 @@ fn task_view(ui: &mut Ui) {
     let width = ((rail.h - 52.0) * 1.78 + 18.0).min(rail.w / 3.0);
     let count = d.len().min(((rail.w / width) as usize).saturating_sub(1).max(1));
     let first = d.current.saturating_sub(count / 2).min(d.len() - count);
-    let left = rail.cx() - (count + 1) as f32 * width * 0.5;
-    for pos in 0..=count {
+    let slots = count + usize::from(d.len() < crate::desktops::LIMIT);
+    let left = rail.cx() - slots as f32 * width * 0.5;
+    for pos in 0..slots {
         let add = pos == count;
         let index = if add { d.len() } else { first + pos };
         let active = index == d.current;
-        let label = if add { tr("New desktop").to_string() } else { format!("{} {}", tr("Desktop"), index + 1) };
+        let label = if add { tr("New desktop").to_string() } else { crate::desktops::label(st, index) };
         let tile = rect(left + pos as f32 * width, rail.y + 6.0, width, rail.h - 12.0);
         let mut card = tile.inset(9.0, 6.0);
         ui.text(&label, card.cut_top(28.0), 13.0, 500, if active { c.text } else { c.dim });
@@ -129,13 +130,16 @@ fn task_view(ui: &mut Ui) {
         let s = ui.spot(tile.inset(3.0, 0.0), &label, 10.0, Act::Desktop(index));
         if !add {
             s.role = Role::Radio(active);
-            if d.len() > 1 {
-                s.alt = Act::RemoveDesktop(index);
-                s.tip = Some(tr("Right-click to close desktop").into());
-            }
+            s.alt = Act::Open(What::Menu(Menu::DesktopTools(index)));
+            s.tip = Some("Right-click for desktop options".into());
         }
     }
-    if !st.draft(Field::Filter).is_empty() {
+    if let Some(f @ Field::DesktopName(_)) = st.field {
+        let mut row = area.cut_top(52.0).inset(28.0, 8.0);
+        ui.text("Desktop name", row.cut_left(120.0), 14.0, 500, c.text);
+        row.w = row.w.min(360.0);
+        ui.edit(row, f, "", 14.0);
+    } else if !st.draft(Field::Filter).is_empty() {
         let mut title = area.cut_top(48.0).inset(24.0, 0.0);
         ui.p.icon(g::SEARCH, title.cut_left(30.0), 14.0, c.dim);
         ui.edit(title, Field::Filter, "", 14.0);
@@ -154,6 +158,7 @@ fn task_view(ui: &mut Ui) {
         let r = rect(left + x * w, top + y * h, w, h).inset((w * 0.04).min(14.0), (h * 0.05).min(10.0));
         let on = i == st.selected;
         let s = ui.spot(r, &win.title, 9.0, Act::Window(*hwnd));
+        s.alt = Act::Open(What::Menu(Menu::WindowTools(*hwnd)));
         s.role = Role::Radio(on);
         s.glow = None;
         let mut shot = r;

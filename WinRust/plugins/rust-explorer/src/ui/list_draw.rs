@@ -105,17 +105,39 @@ pub(crate) fn row_title(name: &str, drives: bool) -> String {
 /// Width of the usage bar in This PC's "Free space" column.
 pub(crate) const USAGE_W: i32 = 110;
 
-/// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
-pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
-    match (sel, focus) {
-        (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
-        (true, false) => mix(listbg(), pal().text, 0.10),
-        _ if hot => mix(listbg(), pal().text, 0.055),
-        _ => listbg(),
-    }
+fn viewer_icon(name:&str) -> Option<type_badges::BadgeKind> {
+    use type_badges::BadgeKind;
+    use std::sync::OnceLock;
+    static PHOTO: OnceLock<bool> = OnceLock::new();
+    static PLAYER: OnceLock<bool> = OnceLock::new();
+    let path=Path::new(name);
+    let tool=crate::actions::media_tool(path)?;
+    let installed=if tool=="photoview" {&PHOTO} else {&PLAYER};
+    if !installed.get_or_init(|| crate::actions::tool(tool).is_some()) {return None;}
+    if tool=="photoview" {Some(BadgeKind::Image)}
+    else if winrust_common::media_formats::matches(path,&["ts","mod"]) {None}
+    else if winrust_common::media_formats::matches(path,winrust_common::media_formats::VIDEO) {Some(BadgeKind::Video)}
+    else {Some(BadgeKind::Audio)}
 }
 
-/// The details rows, painted by hand (NM_CUSTOMDRAW of the list): a rounded accent pill with a marker for the selection,
+/// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
+pub(crate) fn card_bg(sel: bool, hot: f32, focus: bool) -> u32 {
+    let base = listbg();
+    if sel {
+        let active = mix(mix(base, pal().text, 0.055), pal().accent, if focus {0.20} else {0.095});
+        mix(active, pal().text, hot * 0.045)
+    } else { mix(base, pal().text, hot * 0.065) }
+}
+
+pub(crate) unsafe fn selection_face(dc:HDC, pill:RECT, bg:u32, sel:bool, focus:bool) {
+    if sel {
+        let edge=mix(bg,pal().accent,if focus {0.48} else {0.21});
+        fill_flat(dc, pill, edge, sc(9));
+        fill_flat(dc, rc(pill.left+1, pill.top+1, pill.right-1, pill.bottom-1), bg, sc(9)-2);
+    } else if bg!=listbg(){fill_flat(dc,pill,bg,sc(9));}
+}
+
+/// The details rows, painted by hand (NM_CUSTOMDRAW of the list): an outlined selection,
 /// a soft one under the pointer, the name bright and the rest dimmed. The thumbnail view keeps the list's own drawing.
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let cd = &*(lp as *const NMLVCUSTOMDRAW);
@@ -237,26 +259,43 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let focus = GetFocus() == list;
             let spacing = compact::cur();
             let pill = rc(sc(CARD_X), r.top + sc(spacing.card_top), right - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
-            let bg = card_bg(sel, hot, focus);
+            let bg = card_bg(sel, row_amount(i as isize), focus);
             let card = if bg != base { bg } else { row_bg };
             if clip == clipcue::COPY {
                 // a copied file waiting to be pasted: a thin accent outline round the row
                 fill(dc, pill, mix(base, pal().accent, 0.55), sc(10));
                 fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), card, sc(10) - 2);
-            } else if bg != base { fill(dc, pill, bg, sc(10)); }
-            if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
+            } else { selection_face(dc,pill,bg,sel,focus); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
             let (_, cw, himl, iw, ih) = get_metrics();
             let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
             let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
-            if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
+            let media=if !is_dir && icon_seen { viewer_icon(&name) } else {None};
+            let preview=media.is_some() && !icons_only::on() && clip!=clipcue::CUT && {
+                let side=sc(25).min(pill.bottom-pill.top-sc(2));
+                let top=(pill.top+pill.bottom-side)/2;
+                let left=x[0]+icon_x()+(iw-side)/2;
+                let path=ST.with_borrow(|st|crate::exact::row_path(&st.dir,&name));
+                winrust_common::media_library::thumb::draw(list,dc,&path,rc(left,top,left+side,top+side),sc(4))
+            };
+            if preview {
+                // Thumbnail already painted.
+            } else if let Some(kind)=media {
+                let font=SelectObject(dc,kept_font(15,400,winrust_common::style::icon_face()) as HFONT);
+                let color=type_badges::glyph_color(kind,winrust_common::style::style().light());
+                let ink=if clip==clipcue::CUT {mix(card,color,0.5)} else {color};
+                let left=x[0]+icon_x();
+                SetBkMode(dc,TRANSPARENT as i32);
+                text(dc,type_badges::glyph(kind),rc(left,pill.top,left+iw,pill.bottom),ink,DT_CENTER);
+                SelectObject(dc,font);
+            } else if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
             else if icon_seen { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
-            let shown = row_title(&name, drives);
+            let shown = row_title(viewmode::display(&name,is_dir || drives), drives);
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));

@@ -62,7 +62,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast => 62.0,
+        Pill::Toast => 80.0,
         _ => PILL_H,
     }
 }
@@ -657,18 +657,28 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
             f.gap(16.0);
-            f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-                Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-                None => ui.p.icon(g::BELL, r, 20.0, c.dim),
+            f.add(42.0, |ui, r| {
+                let tile = r.center(42.0, 42.0);
+                ui.p.fill(tile, 13.0, c.accent.alpha(0.12));
+                match smooth_core::color::Color::parse(&n.body) {
+                    _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, tile.center(32.0, 32.0)),
+                    Some(picked) => ui.p.fill(tile.center(32.0, 32.0), 9.0, picked),
+                    None if n.app == smooth_core::APP => super::welcome::mark(ui, tile.center(26.0, 26.0)),
+                    None => ui.p.icon(g::BELL, tile, 20.0, c.accent),
+                }
             });
             f.gap(13.0);
-            let body = n.body.replace('\n', " · ");
-            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            let body = n.body.replace(['\n', '\r'], " ");
+            let title = if n.title.is_empty() { &n.app } else { &n.title };
+            let sender = !n.app.is_empty() && n.app != *title;
+            let w = f.sh.measure(title, 14.0, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0)
+                .max(f.sh.measure(&n.app, 11.5, 600, None).0).clamp(196.0, 328.0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
-                ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+                let y = r.cy() - (21.0 + if sender { 17.0 } else { 0.0 } + if body.is_empty() { 0.0 } else { 19.0 }) / 2.0;
+                if sender { ui.text(&n.app, rect(r.x, y, r.w, 17.0), 11.5, 600, c.accent); }
+                let y = if sender { y + 17.0 } else { y };
+                ui.text(title, rect(r.x, y, r.w, 21.0), 14.0, 600, c.text);
+                ui.text(&body, rect(r.x, y + 21.0, r.w, 19.0), 12.5, 400, c.dim);
             });
             f.gap(8.0);
             f.add(30.0, |ui, r| {

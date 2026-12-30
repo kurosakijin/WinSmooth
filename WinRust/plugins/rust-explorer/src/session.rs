@@ -1,4 +1,5 @@
 //! One atomic checkpoint per file window. The OS releases the lease even after a crash.
+pub(crate) mod sets;
 use crate::{HOME, ST, THIS_PC, Tab};
 use std::{
     cell::{Cell, RefCell},
@@ -29,7 +30,7 @@ fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn allowed(p: &Path) -> bool {
+pub(crate) fn allowed(p: &Path) -> bool {
     if p == Path::new(HOME) || p == Path::new(THIS_PC) { return true; }
     let Some(text) = p.to_str() else { return false };
     if text.chars().any(char::is_control) || text.len() > 32768 || text.get(2..).is_none_or(|s| s.contains(':')) { return false; }
@@ -149,6 +150,7 @@ pub(crate) fn ending(h: HWND, confirmed: bool) {
 }
 
 pub(crate) fn finish() {
+    if !ENDING.get() { sets::store(0); }
     if let Some(session) = CURRENT.take() {
         if !ENDING.get() { let _ = fs::remove_file(session.file); }
     }

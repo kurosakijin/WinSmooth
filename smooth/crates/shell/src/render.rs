@@ -162,6 +162,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "gaming-performance" => {
+            st.game_page = GamePage::Performance;
+            st.bench.toggle();
+            for i in 0..60 {
+                let x = i as f32;
+                st.bench.sample(0.43 + 0.18 * (x / 2.0).sin(), Some(0.73 + 0.11 * (x / 3.0).cos()), 8, 12);
+            }
+            What::Quick(Quick::Gaming)
+        }
+        "gaming-activity" => {
+            st.game_page = GamePage::Activity(0);
+            st.game_sessions.push(GameSession {
+                hwnd: 1, key: "game".into(), name: "Counter-Strike 2".into(), activity: GameActivity::Playing,
+            });
+            st.screen.add(st.today(), "game", 4320);
+            What::Quick(Quick::Gaming)
+        }
+        "gaming" => What::Quick(Quick::Gaming),
         "tray-quick" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),

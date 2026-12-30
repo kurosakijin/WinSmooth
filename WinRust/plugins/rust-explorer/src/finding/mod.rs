@@ -1,6 +1,7 @@
 //! rust-explorer: search, folder sizes and network drives.
 //! (split out of main.rs; shares its items through `super::*`).
 
+pub(crate) mod smart_files;
 mod gone;
 mod indexed;
 mod lan;
@@ -175,6 +176,7 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
 /// unless it has all names there, by a walk that streams in the rest.
 /// Never call with ST borrowed.
 pub(super) fn search(h: HWND, q: &str) {
+    if smart_files::start(h, &cur_dir(), q) { return; }
     let request = wm::NETWORK_NAV.bump();
     let dir = cur_dir();
     let scope = effective_scope(ui::search_scope(), &dir);

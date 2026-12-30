@@ -52,6 +52,7 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
+        Quick::Gaming => 328.0,
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
@@ -68,6 +69,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.p.area().inset(PAD, PAD);
     match q {
+        Quick::Gaming => gaming(ui, a),
         Quick::Main => main(ui, a),
         Quick::Tray => {
             let mut a = a;
@@ -141,6 +143,219 @@ pub fn mode_name(m: Mode) -> &'static str {
         Mode::Balanced => tr("Balanced"),
         Mode::Performance => tr("Performance"),
     }
+}
+
+fn gaming(ui:&mut Ui,mut a:Rect) {
+    let (st,c)=(ui.st,ui.c);
+    if st.game_page != GamePage::Controls {
+        let mut head = a.cut_top(36.0);
+        ui.icon_button(head.cut_left(32.0), g::BACK, tr("Back"), Act::GamePage(GamePage::Controls));
+        ui.icon_button(head.cut_right(32.0), g::CLOSE, tr("Close"), Act::Close);
+        head.cut_left(10.0);
+        a.cut_top(12.0);
+        match st.game_page {
+            GamePage::Performance => {
+                ui.text("Performance", head, 16.0, 600, c.text);
+                performance(ui, a);
+            }
+            GamePage::Activity(page) => {
+                ui.text("Activity on this PC", head, 16.0, 600, c.text);
+                activity(ui, a, page);
+            }
+            GamePage::Controls => {}
+        }
+        return;
+    }
+    let mut head=a.cut_top(38.0);
+    ui.icon_button(head.cut_right(32.0),g::CLOSE,tr("Close"),Act::Close);
+    ui.icon_button(head.cut_right(34.0),g::SETTINGS,tr("Settings"),Act::SystemPage("gaming"));
+    ui.icon_button(head.cut_right(34.0),g::CPU,tr("Task Manager"),Act::SystemPage("task-manager"));
+    let (name,game,icon)=match st.game_sessions.first() {
+        Some(s)=>(s.name.as_str(),s.activity,st.icon(&s.key)),
+        None=>("Desktop",GameActivity::App,None)
+    };
+    let image=head.cut_left(40.0).center(30.0,30.0);
+    if let Some(icon)=icon {ui.p.image(&icon,image,5.0,1.0);}
+    else {ui.p.icon(if game!=GameActivity::App {'\u{E7FC}'}else{g::SCREEN},image,22.0,c.accent);}
+    head.cut_left(6.0);
+    let status=match game{
+        GameActivity::Playing=>"Now playing on this PC",
+        GameActivity::Running=>"Running on this PC",
+        GameActivity::App=>"Game Bar",
+    };
+    ui.text(status,head.cut_top(16.0),11.5,500,c.dim);
+    ui.text(if name.is_empty() {"Desktop"}else{name},head,15.0,600,c.text);
+    a.cut_top(12.0);
+    let capture=a.cut_top(52.0).columns(2,8.0);
+    for (mut r,glyph,title,action) in [
+        (capture[0],g::CAMERA,tr("Screenshot"),Act::GameShot),
+        if st.game_recording { (capture[1],'\u{E71A}',"Stop recording",Act::RecordScreen) }
+        else { (capture[1],'\u{E7C8}',"Record screen",Act::RecordScreen) }
+    ] {
+        ui.p.fill(r,12.0,c.card);
+        ui.spot(r,title,12.0,action);
+        r.cut_left(9.0);
+        ui.p.icon(glyph,r.cut_left(34.0),18.0,c.accent);
+        ui.text(title,r,13.0,500,c.text);
+    }
+    a.cut_top(14.0);
+    let stats = a.cut_top(54.0).columns(3, 7.0);
+    let ram = (st.stats.mem_total > 0).then(|| st.stats.mem_used as f32 / st.stats.mem_total as f32);
+    for (r, name, value) in [
+        (stats[0], "CPU", (!st.cpu.is_empty()).then_some(st.stats.cpu)),
+        (stats[1], "GPU", st.bench.live_gpu),
+        (stats[2], "RAM", ram),
+    ] {
+        ui.p.fill(r, 12.0, c.card);
+        ui.spot(r, name, 12.0, Act::GamePage(GamePage::Performance));
+        let mut line = r.inset(10.0, 0.0);
+        ui.text(name, line.cut_left(38.0), 12.0, 500, c.dim);
+        ui.right(&reading(value), line, 14.0, 600, c.text);
+        let track = rect(r.x + 10.0, r.bottom() - 9.0, r.w - 20.0, 3.0);
+        ui.p.fill(track, 1.5, c.track);
+        if let Some(v) = value {
+            ui.p.fill(rect(track.x, track.y, track.w * v.clamp(0.0, 1.0), track.h), 1.5, c.accent);
+        }
+    }
+    a.cut_top(8.0);
+    let mut volume=a.cut_top(32.0);
+    ui.icon_button(volume.cut_right(36.0),g::SPEAKER,tr("Volume mixer"),Act::Open(What::Quick(Quick::Sound)));
+    ui.icon_button(volume.cut_left(38.0),volume_glyph(st),tr("Mute"),Act::Mute);
+    ui.slider(volume,if st.sound.muted {0.0} else {st.sound.volume},None,tr("Volume"),Slide::Volume);
+    a.cut_top(14.0);
+    let mut row = a.cut_top(22.0);
+    ui.text("Game Bar", row.cut_left(120.0), 13.0, 600, c.text);
+    let status = if st.bench.running { "Benchmark running" } else if st.bench.done { "Results ready" } else { "On this PC" };
+    ui.right(status, row, 11.5, 400, if st.bench.running { c.accent } else { c.dim });
+    a.cut_top(6.0);
+    let pages = a.cut_top(44.0).columns(2, 8.0);
+    for (mut r, label, page) in [
+        (pages[0], "Performance", GamePage::Performance),
+        (pages[1], "Activity", GamePage::Activity(0)),
+    ] {
+        ui.p.fill(r, 11.0, c.card);
+        ui.spot(r, label, 11.0, Act::GamePage(page));
+        r.cut_left(12.0);
+        let icon = r.cut_left(26.0);
+        ui.p.icon(if page == GamePage::Performance { g::CPU } else { g::CLOCK }, icon, 17.0, c.accent);
+        r.cut_left(10.0);
+        ui.p.icon(g::RIGHT, r.cut_right(36.0), 11.0, c.dim);
+        ui.text(label, r, 13.0, 500, c.text);
+    }
+}
+
+fn reading(v: Option<f32>) -> String {
+    v.map_or_else(|| "—".into(), percent)
+}
+
+fn performance(ui: &mut Ui, mut a: Rect) {
+    let (b, c) = (&ui.st.bench, ui.c);
+    let mut title = a.cut_top(20.0);
+    let label = if b.running { "Benchmark running" } else if b.done { "Benchmark results" } else { "Live usage" };
+    ui.text(label, title.cut_left(195.0), 12.0, 500, c.dim);
+    ui.right(&format!("{:02}:{:02}", b.seconds / 60, b.seconds % 60), title, 12.5, 600, c.text);
+    a.cut_top(6.0);
+    for (name, data) in ["CPU", "GPU", "RAM"].iter().zip(&b.metrics) {
+        let r = a.cut_top(52.0);
+        ui.p.fill(r, 10.0, c.card);
+        let mut line = r.inset(12.0, 6.0);
+        let mut value = line.cut_left(58.0);
+        ui.text(name, value.cut_top(17.0), 11.5, 500, c.dim);
+        ui.text(&reading(data.value()), value, 15.0, 600, c.text);
+        let mut ext = line.cut_right(86.0);
+        ui.right(&format!("Avg  {}", reading(data.avg())), ext.cut_top(20.0), 11.5, 400, c.dim);
+        ui.right(&format!("Peak  {}", reading(data.avg().map(|_| data.peak))), ext, 11.5, 400, c.dim);
+        let graph = line.inset(0.0, 3.0);
+        if data.avg().is_none() {
+            ui.center(if b.seconds < 2 { "Sampling…" } else { "Unavailable" }, graph, 12.0, 400, c.dim);
+        } else {
+            let step = graph.w / 59.0;
+            let mut points = [0.0; 60];
+            let mut count = 0;
+            let start = 60 - data.points.len();
+            for (i, v) in data.points.iter().copied().chain([None]).enumerate() {
+                if let Some(v) = v {
+                    points[count] = v;
+                    count += 1;
+                } else if count > 0 {
+                    let x = graph.x + (start + i - count) as f32 * step;
+                    if count == 1 {
+                        ui.p.fill(rect(x - 2.0, graph.bottom() - graph.h * points[0] - 2.0, 4.0, 4.0), 2.0, c.accent);
+                    } else {
+                        let area = rect(x, graph.y, (count - 1) as f32 * step, graph.h);
+                        ui.p.chart(area, &points[..count], 1.8, c.accent, true);
+                    }
+                    count = 0;
+                }
+            }
+        }
+        a.cut_top(7.0);
+    }
+    let action = if b.running { "Stop benchmark" } else if b.done { "Run again" } else { "Start benchmark" };
+    ui.button(a.cut_top(36.0), None, action, Kind::Primary, Act::Benchmark);
+}
+
+fn activity(ui: &mut Ui, mut a: Rect, page: usize) {
+    let (st, c) = (ui.st, ui.c);
+    let sessions = &st.game_sessions;
+    let last = sessions.len().saturating_sub(1) / 3;
+    let page = page.min(last);
+    let mut foot = a.cut_bottom(38.0);
+    if sessions.is_empty() {
+        ui.p.icon(g::SCREEN, a.cut_top(84.0), 32.0, c.dim);
+        ui.center("No active games", a.cut_top(26.0), 14.0, 600, c.text);
+        ui.center("Open Game Bar over a game to see it here.", a.cut_top(23.0), 12.0, 400, c.dim);
+    }
+    let today = st.screen.days.get(&st.today().key());
+    for s in sessions.iter().skip(page * 3).take(3) {
+        let mut row = a.cut_top(60.0);
+        a.cut_top(7.0);
+        ui.p.fill(row, 11.0, c.card);
+        ui.spot(row, &s.name, 11.0, Act::Window(s.hwnd));
+        row.cut_left(12.0);
+        let icon = row.cut_left(32.0).center(30.0, 30.0);
+        if let Some(pic) = st.icon(&s.key) {
+            ui.p.image(&pic, icon, 6.0, 1.0);
+        } else {
+            ui.p.icon(g::APPS, icon, 20.0, c.accent);
+        }
+        row.cut_left(12.0);
+        if st.wins.iter().any(|w| w.hwnd == s.hwnd && !w.exe.is_empty() &&
+            (s.activity == GameActivity::App || crate::desktops::marked(st, &w.exe))) {
+            let (glyph, label) = if s.activity == GameActivity::App {
+                (g::ADD, "Add to game list")
+            } else {
+                (g::CHECK, "Remove from game list")
+            };
+            ui.icon_button(row.cut_right(42.0).center(32.0, 32.0), glyph, label,
+                Act::DesktopTool(crate::desktops::Tool::Game(s.hwnd))).tip = Some(label.into());
+        } else {
+            ui.p.icon(g::RIGHT, row.cut_right(40.0), 11.0, c.dim);
+        }
+        let state = match s.activity {
+            GameActivity::App => "Current app",
+            GameActivity::Playing => "Playing",
+            GameActivity::Running => "Running",
+        };
+        let secs = today.and_then(|d| d.get(&s.key)).copied().unwrap_or(0);
+        let detail = match secs {
+            1..=59 => format!("{state}  ·  Under a minute today"),
+            60..=3599 => format!("{state}  ·  {} min today", secs / 60),
+            3600.. => format!("{state}  ·  {} h {} min today", secs / 3600, secs / 60 % 60),
+            _ => state.to_string(),
+        };
+        row.cut_top(8.0);
+        ui.text(&s.name, row.cut_top(24.0), 13.5, 600, c.text);
+        ui.text(&detail, row.cut_top(20.0), 12.0, 400, c.dim);
+    }
+    if page < last {
+        ui.icon_button(foot.cut_right(34.0), g::RIGHT, "Next", Act::GamePage(GamePage::Activity(page + 1)));
+    }
+    if page > 0 {
+        ui.icon_button(foot.cut_right(34.0), g::BACK, "Previous", Act::GamePage(GamePage::Activity(page - 1)));
+    }
+    ui.p.icon(g::LOCK, foot.cut_left(28.0), 13.0, c.dim);
+    ui.text("Activity stays on this PC", foot, 12.0, 400, c.dim);
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {

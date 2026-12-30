@@ -47,6 +47,38 @@ fn attributes<'a>(tag: &'a BytesStart) -> Option<HashMap<&'a str, String>> {
     }).collect()
 }
 
+pub fn declared_handlers(xml:&str)->(Vec<String>,bool) {
+    let mut reader=Reader::from_str(xml);
+    let mut hosts=Vec::new();
+    let mut actions=false;
+    let mut handler=false;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(t)|Event::Empty(t))=>match t.local_name().as_ref() {
+                b"Extension"=>{
+                    let Some(a)=attributes(&t) else{continue};
+                    let category=a.get("Category").map(String::as_str);
+                    handler=category==Some("windows.appUriHandler");
+                    actions|=matches!(category,Some("windows.appActions"|"windows.appAction"|"windows.appActionsProvider"));
+                }
+                b"Host" if handler=>{
+                    if let Some(host)=attributes(&t).and_then(|a|a.get("Name").cloned()) {
+                        if host.len()<=255 && host.bytes().all(|c|c.is_ascii_alphanumeric()||b".-*".contains(&c)) {
+                            hosts.push(host);
+                        }
+                    }
+                }
+                b"AppActions"|b"AppAction"=>actions=true,
+                _=>{}
+            },
+            Ok(Event::End(t)) if t.local_name().as_ref()==b"Extension"=>handler=false,
+            Ok(Event::Eof)|Err(_)=>break,
+            _=>{}
+        }
+    }
+    (hosts,actions)
+}
+
 fn executable(path: String) -> Option<String> {
     let path = path.replace('/', "\\");
     if !path.to_ascii_lowercase().ends_with(".exe") || path.contains([':', '"', '<', '>', '|', '?', '*', '\0'])

@@ -1,4 +1,5 @@
 use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*, UI::WindowsAndMessaging::{IMAGE_BITMAP, LR_LOADFROMFILE, LoadImageW}};
+pub(crate) mod contrast;
 pub use winrust_common::wallpaper::{Fit, fit};
 
 /// The part of a bw x bh picture that "fill" shows on a cw x ch screen: centered, cropped to the screen's aspect.
@@ -112,18 +113,38 @@ unsafe fn paint_monitor(ddc: HDC, sdc: HDC, m: RECT, bw: i32, bh: i32, fit: Fit)
     }
 }
 
+fn desktop_picture(base: &str) -> isize {
+    use std::path::{Component, Path, Prefix};
+    let Ok(pic) = std::fs::read_to_string(Path::new(base).join(r"WinSmooth\DesktopPicture.txt")) else { return 0 };
+    let path = Path::new(&pic);
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return 0 };
+    let Prefix::Disk(letter) = prefix.kind() else { return 0 };
+    let drive = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    if !path.is_absolute() || unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(drive.as_ptr()) } != 3 {
+        return 0;
+    }
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" | "bmp" | "png" | "webp" | "ico" => winrust_common::wallpaper::bitmap(path),
+        _ => 0,
+    }
+}
+
 /// The BMP for the whole virtual screen (vx, vy, cw x ch), painted according to `fit` (Fill, Fit, Stretch, Tile, Center,
 /// or Span) over the desktop background colour. A monitor with a picture of its own shows that one on its own area.
 /// 0 = no wallpaper file.
 pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
+    contrast::set(&[], 0, 0);
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
-    let mut screens = own_pictures(vx, vy);
+    let override_bmp = desktop_picture(&base);
+    let mut screens = if override_bmp != 0 { Vec::new() } else { own_pictures(vx, vy) };
     if screens.is_empty() && !spans_desktop(fit) {
         screens = monitors(vx, vy).into_iter().map(|m| (m, 0)).collect();
     }
     unsafe {
-        let src = LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
+        let src = if override_bmp != 0 { override_bmp as HBITMAP } else {
+            LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE)
+        };
         if src.is_null() && screens.iter().all(|m| m.1 == 0) { return 0; }
         let screen = GetDC(std::ptr::null_mut());
         let (sdc, ddc) = (CreateCompatibleDC(screen), CreateCompatibleDC(screen));
@@ -183,6 +204,7 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
         if !bits.is_null() && cw > 0 && ch > 0 {
             if let Some(len) = (cw as usize).checked_mul(ch as usize) {
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, len);
+                contrast::set(px, cw as usize, ch as usize);
                 for p in px { *p |= 0xFF00_0000; }
             }
         }

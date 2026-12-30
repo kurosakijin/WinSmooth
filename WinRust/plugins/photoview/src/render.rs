@@ -224,6 +224,22 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             EndPaint(hwnd, &ps);
             return;
         }
+        if winrust_common::media_library::visible() {
+            winrust_common::media_library::paint(hwnd,mem,rc);
+            FRAME.with(|f| f.show(dc,&rc));
+            EndPaint(hwnd,&ps);
+            return;
+        }
+        let (top,ch)=crate::studio::bounds(hwnd,ch);
+        if top>0 && (ps.rcPaint.bottom<=top || ps.rcPaint.top>=rc.bottom-winrust_common::media_library::canvas::scale(hwnd,44)) {
+            crate::studio::draw(hwnd,mem,cw,rc.bottom);
+            FRAME.with(|f| f.show(dc,&rc));
+            EndPaint(hwnd,&ps);
+            return;
+        }
+        let saved=SaveDC(mem);
+        SetViewportOrgEx(mem,0,top,null_mut());
+        IntersectClipRect(mem,0,0,cw,ch);
         let b = CreateSolidBrush(BG[2] as u32 | (BG[1] as u32) << 8 | (BG[0] as u32) << 16);
         FillRect(mem, &rc, b);
         DeleteObject(b as _);
@@ -286,7 +302,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         } else if arm_timer {
             SetTimer(hwnd, TIMER_HQ, HQ_DELAY_MS, None);
         }
-        buttons::draw(mem, cw, ch);
+        RestoreDC(mem,saved);
+        if crate::full::on(){buttons::draw(mem,cw,ch);}else{crate::studio::draw(hwnd,mem,cw,rc.bottom);}
         FRAME.with(|f| f.show(dc, &rc));
         EndPaint(hwnd, &ps);
     }

@@ -116,9 +116,11 @@ pub(crate) const CMD_END: i32 = CMD + CMD_GLYPHS.len() as i32;
 pub(crate) const TAB: i32 = 10_000; // + index
 pub(crate) const CLOSE: i32 = 100_000; // + index
 pub(crate) const CRUMB: i32 = 200_000; // + index: a part of the path in the address pill
+pub(crate) const CRUMB_MENU: i32 = 250_000;
 pub(crate) const TAB_ACTIVE: i32 = 300_000; // + index: active-tab easing key in HV
 
 thread_local! {
+    pub(crate) static DROPS: RefCell<Vec<(RECT, usize)>> = const { RefCell::new(Vec::new()) };
     pub(crate) static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted
     pub(crate) static SEARCHING: RefCell<Option<String>> = const { RefCell::new(None) }; // the list shows hits for this query
 }
@@ -182,7 +184,7 @@ pub(crate) struct TabDrag { pub(crate) from: usize, pub(crate) x0: i32, pub(crat
 thread_local! {
     pub(crate) static SCALE: Cell<f32> = const { Cell::new(1.0) };
     pub(crate) static DPI_GEN: Cell<u32> = const { Cell::new(0) }; // bumped whenever the DPI changes: desktop cache invalidation
-    pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // eased hover per element: (0..1, last update)
+    pub(crate) static HV: RefCell<HashMap<i32, (f32, u64, bool)>> = RefCell::new(HashMap::new()); // eased hover per element: (0..1, last update)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // something is still easing: paint another frame
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
     pub(crate) static PRESS: Cell<(i32, u64)> = const { Cell::new((i32::MIN, 0)) };
@@ -241,10 +243,14 @@ pub(crate) fn hv(key: i32, on: bool) -> f32 {
     }
     let t = now();
     let v = HV.with_borrow_mut(|m| {
-        let e = m.entry(key).or_insert((0.0, t));
-        let dt = t.saturating_sub(e.1).min(50) as f32;
+        let e = m.entry(key).or_insert((0.0, t, false));
+        if e.2 != on {
+            e.1 = t;
+            e.2 = on;
+        }
+        let dt = t.saturating_sub(e.1) as f32;
         e.1 = t;
-        e.0 = if e.0 < target { (e.0 + dt / 120.0).min(target) } else { (e.0 - dt / 200.0).max(target) };
+        e.0 = if on { (e.0 + dt / 95.0).min(1.0) } else { (e.0 - dt / 135.0).max(0.0) };
         e.0
     });
     if v != target { BUSY.set(true); }

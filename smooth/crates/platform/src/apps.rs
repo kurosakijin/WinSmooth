@@ -231,6 +231,7 @@ fn behind(id: &str) -> (String, String) {
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
+    if let Some(icon) = crate::viewers::icon(id, px) { return Some(icon); }
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
     }
@@ -374,6 +375,7 @@ pub fn launch(id: &str, admin: bool) -> bool {
         return crate::util::open(id);
     }
     if crate::util::rust_shell() {
+        if let Some(opened) = crate::viewers::open(id) { return opened; }
         if let Some(args) = file_manager_args(id) { return crate::util::files(&args); }
     }
     let direct = id.contains(":\\");

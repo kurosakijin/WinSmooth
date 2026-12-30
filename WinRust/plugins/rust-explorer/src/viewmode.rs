@@ -30,7 +30,24 @@ pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
 /// Menu id of "Shortcut arrows" (#3949).
 pub(super) const SHORTCUT_ARROWS: usize = ICONS_ONLY + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SHORTCUT_ARROWS + 1;
+const HIDDEN: usize = SHORTCUT_ARROWS + 1;
+const SYSTEM: usize = HIDDEN + 1;
+const EXTENSIONS: usize = SYSTEM + 1;
+const PREVIEW: usize = EXTENSIONS + 1;
+pub(super) const CHECKS: usize = PREVIEW + 1;
+
+static HIDE_SUFFIX: AtomicBool = AtomicBool::new(false);
+pub(crate) fn load_suffix() {
+    HIDE_SUFFIX.store(mixed_marker().with_file_name("hide-extensions").is_file(),Relaxed);
+}
+
+pub(crate) fn display(name:&str, folder:bool)->&str {
+    if folder || !HIDE_SUFFIX.load(Relaxed) {return name;}
+    let p=Path::new(name);
+    let Some(ext)=p.extension().and_then(|e|e.to_str()) else {return name};
+    if ["exe","scr","com","bat","cmd","vbs","ps1","msi","js","lnk","url","hta","pif"].iter().any(|s|ext.eq_ignore_ascii_case(s)) {return name;}
+    name.strip_suffix(ext).and_then(|n|n.strip_suffix('.')).unwrap_or(name)
+}
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -82,14 +99,23 @@ pub(super) unsafe fn append(m: HMENU) {
         }
         menu::sep(m);
         menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
-        menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
-        menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
-        menu::item(m, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
-        menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
-        menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
-        menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
-        menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
-        menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
+        let show=CreatePopupMenu();
+        menu::item(show,HIDDEN,"\u{E7B3}",t!("Скрытые элементы","Hidden items"),SHOW_HIDDEN.load(Relaxed));
+        if SHOW_HIDDEN.load(Relaxed) {
+            menu::item(show,SYSTEM,"\u{E72E}",t!("Защищённые системные файлы","Protected operating system files"),SHOW_SYSTEM.load(Relaxed));
+        }
+        menu::item(show,EXTENSIONS,"\u{E8A5}",t!("Расширения имён файлов","File name extensions"),!HIDE_SUFFIX.load(Relaxed));
+        menu::item(show,ICONS_ONLY,"\u{EB9F}",t!("Эскизы","Thumbnails"),!icons_only::on());
+        menu::item(show,PREVIEW,"\u{E91B}",t!("Предпросмотр при наведении","Preview on hover"),!preview::is_off());
+        menu::sep(show);
+        menu::item(show, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
+        menu::item(show, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
+        menu::item(show, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
+        menu::item(show, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
+        menu::item(show, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
+        menu::item(show, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
+        menu::item(show, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
+        menu::submenu(m,"\u{E890}",t!("Показать","Show"),show);
         ownstyle::append(m);
     }
 }
@@ -109,6 +135,13 @@ pub(super) fn pick(h: HWND, id: usize) {
             folders::view_everywhere(h, current_view());
         }
         return;
+    }
+    match id {
+        HIDDEN => {toggle_show_hidden();return reload_kept(h);}
+        SYSTEM => {toggle_show_system();return reload_kept(h);}
+        EXTENSIONS => {flip_marker(&mixed_marker().with_file_name("hide-extensions"));load_suffix();return reload_kept(h);}
+        PREVIEW => {flip_marker(&preview::off_marker());preview::reset_off_cache();return;}
+        _=>{}
     }
     if id == LIST { return set_list(h); }
     if id == COMPACT_VIEW { return toggle_compact(); }

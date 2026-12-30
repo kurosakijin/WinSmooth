@@ -15,6 +15,9 @@ pub const BIG: &str = "big:";
 
 /// Slow; runs on a worker thread. `window` is one of the app's, if it has any.
 pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
+    if smooth_core::tasks::cs2_identity(key,key) {
+        return apps::icon(smooth_core::tasks::CS2, SIZE.load(Relaxed)).or_else(||window.and_then(wins::icon));
+    }
     if crate::update::paired() && (key.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER)
         || key.to_ascii_lowercase().ends_with(r"\rust-explorer.exe") || key.to_ascii_lowercase().ends_with(r"\rs-files.exe")) {
         if let Some(root) = std::env::var_os("SystemRoot") {

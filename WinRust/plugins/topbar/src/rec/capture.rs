@@ -4,54 +4,7 @@ use super::pill::{windows};
 pub(super) static CARD_REFUSED: AtomicBool = AtomicBool::new(false); // its encoder broke a recording off: not asked again until the bar restarts
 const EARLY: i64 = 30_000_000; // 100 ns: a recording that breaks off sooner is started again without the graphics card
 
-pub(crate) fn running() -> bool {
-    RUNNING.load(Relaxed)
-}
-
-pub(crate) fn stop() {
-    STOP.store(true, Relaxed);
-}
-
-/// The bar is closing: end the recording and give the file a moment to be written.
-pub(crate) fn finish() {
-    stop();
-    for _ in 0..80 {
-        if !running() {
-            return;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// Records `r` (physical screen pixels) until `stop`.
-pub(crate) fn start(r: Rt, sound: Sound) {
-    if RUNNING.swap(true, Relaxed) {
-        return;
-    }
-    STOP.store(false, Relaxed);
-    PAUSED.store(false, Relaxed);
-    TIME.store(0, Relaxed);
-    thread::spawn(move || {
-        let result = unsafe { session(r, sound) };
-        if let Ok(mut d) = DONE.lock() {
-            *d = Some(result);
-        }
-        RUNNING.store(false, Relaxed);
-        unsafe { PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 7, 0) };
-    });
-}
-
-/// Videos\Screen Recordings, where Windows' own recorder puts them.
-fn new_file() -> Result<PathBuf, String> {
-    let dir = shot::user_folder(&windows::Win32::UI::Shell::FOLDERID_Videos, "Videos").join("Screen Recordings");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut t: SYSTEMTIME = unsafe { zeroed() };
-    unsafe { GetLocalTime(&mut t) };
-    let stem = shotcfg::file_name("Recording %Y-%m-%d %H-%M-%S", [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], "");
-    (1..).map(|n| dir.join(if n == 1 { format!("{stem}.mp4") } else { format!("{stem} ({n}).mp4") })).find(|p| !p.exists()).ok_or_else(String::new)
-}
-
-unsafe fn session(r: Rt, sound: Sound) -> Result<Film, String> {
+pub(super) unsafe fn session(r: Rt, sound: Sound) -> Result<Film, String> {
     SetThreadDpiAwarenessContext(-4isize as _);
     let path = new_file()?;
     let (ring, pill) = windows(r);
@@ -259,7 +212,7 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: Sound, until
         }
         let now = clock.tick(real);
         TIME.store(now, Relaxed);
-        let n = now * plan::FPS / 10_000_000;
+        let n = now * plan::fps() / 10_000_000;
         if n > last {
             source.send(out, &mut pointer, n)?;
             last = n;
@@ -273,7 +226,7 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: Sound, until
             written += pcm.len() as i64 / 4;
         }
         // +1: just past the next picture's time, not just before it
-        let next = (last + 1) * 10_000_000 / plan::FPS + 1 - now;
+        let next = (last + 1) * 10_000_000 / plan::fps() + 1 - now;
         thread::sleep(Duration::from_nanos(next.max(0) as u64 * 100).saturating_sub(round.elapsed()));
     }
     Ok(())

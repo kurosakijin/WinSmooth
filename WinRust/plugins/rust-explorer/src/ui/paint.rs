@@ -29,11 +29,16 @@ pub(crate) unsafe fn fill_rect_solid(dc: HDC, r: &RECT, c: u32) {
 }
 
 pub(crate) unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
+    fill_opacity(dc, r, c, rad, 1.0);
+}
+
+pub(crate) unsafe fn fill_opacity(dc: HDC, r: RECT, c: u32, rad: i32, opacity: f32) {
+    if opacity <= 0.0 { return; }
     let rad = if winrust_common::style::style().square() { 0 } else { rad };
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let (wd, ht) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if wd <= 0.0 || ht <= 0.0 { return; }
-    if rad <= 0 {
+    if rad <= 0 && opacity >= 1.0 {
         fill_rect_solid(dc, &r, c);
         return;
     }
@@ -52,12 +57,16 @@ pub(crate) unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(wd).min(ht));
     let mut path: *mut GpPath = ptr::null_mut();
     GdipCreatePath(FillModeAlternate, &mut path);
+    if rad <= 0 {
+        GdipAddPathRectangle(path, x, y, wd, ht);
+    } else {
     GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
     GdipAddPathArc(path, x + wd - d, y, d, d, 270.0, 90.0);
     GdipAddPathArc(path, x + wd - d, y + ht - d, d, d, 0.0, 90.0);
     GdipAddPathArc(path, x, y + ht - d, d, d, 90.0, 90.0);
     GdipClosePathFigure(path);
-    let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> ARGB
+    }
+    let argb = (((opacity * 255.0).round() as u32) << 24) | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> ARGB
     struct SolidBr(Cell<*mut GpSolidFill>);
     impl Drop for SolidBr { fn drop(&mut self) { let p = self.0.get(); if !p.is_null() { unsafe { GdipDeleteBrush(p as *mut GpBrush); } } } }
     thread_local! { static SOLID_BR: SolidBr = const { SolidBr(Cell::new(ptr::null_mut())) }; }
@@ -257,6 +266,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
+    let mut drops = vec![];
     if !focused {
         let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
@@ -266,32 +276,40 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         } else {
             let parts = crumbs_of(&dir);
             let width = |s: &str| { let mut r = rc(0, 0, 0, 0); DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX); r.right + sc(16) };
-            let chev = sc(18);
+            let chev = sc(22);
             SelectObject(dc, f_txt);
             let ws: Vec<i32> = parts.iter().map(|p| width(&p.0)).collect();
             // too long: drop parts from the left; a "..." part then opens the last one dropped
             let mut first = 0;
-            while first + 1 < parts.len() && ws[first..].iter().sum::<i32>() + chev * (parts.len() - first) as i32 + width("\u{2026}") > x1 - x0 { first += 1; }
+            while first + 1 < parts.len() && ws[first..].iter().sum::<i32>() + chev * (parts.len() - first) as i32 + if first>0 {width("\u{2026}")+chev} else {0} > x1 - x0 { first += 1; }
             let mut shown: Vec<(String, PathBuf, i32)> = vec![];
             if first > 0 { shown.push(("\u{2026}".into(), parts[first - 1].1.clone(), width("\u{2026}"))); }
             shown.extend(parts[first..].iter().zip(&ws[first..]).map(|(p, &wd)| (p.0.clone(), p.1.clone(), wd)));
             let mut x = x0;
             let last = shown.len().saturating_sub(1);
             for (i, (label, path, wd)) in shown.into_iter().enumerate() {
-                let r = rc(x, t, (x + wd).min(x1), b);
+                if x >= x1 { break; }
+                let drop = !no_folder(&path) && !sh::is_portable(&path) && !path.ancestors().any(zipx::browsable);
+                let limit = if drop && x1-x > chev+sc(12) {x1-chev} else {x1};
+                let r = rc(x, t, (x + wd).min(limit), b);
                 glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
                 SelectObject(dc, f_txt);
                 text(dc, &label, r, if i == last { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) }, DT_CENTER);
                 crumbs.push((r, path));
                 x = r.right;
-                if i < last {
+                if drop && x+chev<=x1 {
+                    let arrow = rc(x, t, x + chev, b);
+                    let key = CRUMB_MENU + i as i32;
+                    drops.push((arrow, i));
+                    glow(dc,key,arrow,pill(),pal().hover,sc(7),hot==key);
                     SelectObject(dc, f_small);
-                    text(dc, "\u{E76C}", rc(x, t, x + chev, b), mix(pal().dim, pill(), 0.3), DT_CENTER);
+                    text(dc,if hot==key {"\u{E70D}"} else {"\u{E76C}"},arrow,if hot==key {pal().text} else {pal().dim},DT_CENTER);
                     x += chev;
                 }
             }
         }
     }
+    DROPS.set(drops);
     CRUMBS.set(crumbs);
 
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome

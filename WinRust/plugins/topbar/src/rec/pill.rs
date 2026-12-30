@@ -94,10 +94,33 @@ pub(super) unsafe fn windows(r: Rt) -> (HWND, HWND) {
         let round: i32 = if style().square() { 1 } else { 2 };
         DwmSetWindowAttribute(pill, 33, &round as *const _ as *const _, 4); // DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11)
         SetWindowDisplayAffinity(pill, WDA_EXCLUDEFROMCAPTURE);
-        ShowWindow(pill, SW_SHOWNOACTIVATE);
+        if GAME_MONITOR.get().is_some() {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+            RegisterHotKey(pill,1,MOD_WIN|MOD_ALT|MOD_NOREPEAT,b'R' as u32);
+        }
+        sync_visibility(pill);
         SetTimer(pill, 1, 250, None);
     }
     (ring, pill)
+}
+
+thread_local! {
+    pub(super) static GAME_MONITOR: Cell<Option<Rt>> = const { Cell::new(None) };
+}
+
+unsafe fn sync_visibility(hw: HWND) {
+    let show = GAME_MONITOR.get().is_none_or(|r| {
+        let front = GetForegroundWindow();
+        let mut rect: RECT = zeroed();
+        if front.is_null() || GetWindowRect(front, &mut rect) == 0 {
+            return IsWindowVisible(hw) != 0;
+        }
+        IsZoomed(front) != 0 || IsIconic(front) != 0 || rect.left > r.0 || rect.top > r.1
+            || rect.right < r.2 || rect.bottom < r.3
+    });
+    if (IsWindowVisible(hw) != 0) != show {
+        ShowWindow(hw, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+    }
 }
 
 unsafe fn paint_pill(hw: HWND) {
@@ -194,7 +217,8 @@ unsafe extern "system" fn pill_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_ERASEBKGND => return 1,
         WM_PAINT => paint_pill(hw),
         WM_TIMER => {
-            InvalidateRect(hw, null(), 0);
+            sync_visibility(hw);
+            if IsWindowVisible(hw) != 0 { InvalidateRect(hw, null(), 0); }
         }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         // the rest of the window moves it
@@ -238,7 +262,13 @@ unsafe extern "system" fn pill_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             DestroyWindow(hw);
         }
-        WM_DESTROY => PostQuitMessage(0),
+        WM_HOTKEY if wp==1 && GAME_MONITOR.get().is_some() => stop(),
+        WM_DESTROY => {
+            if GAME_MONITOR.get().is_some() {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey(hw,1);
+            }
+            PostQuitMessage(0);
+        }
         _ => return DefWindowProcW(hw, msg, wp, lp),
     }
     0

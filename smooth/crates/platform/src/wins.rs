@@ -1,5 +1,6 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
 pub mod snap;
+pub mod displays;
 use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
@@ -148,7 +149,11 @@ impl Lister {
                 if t.is_empty() {
                     return None;
                 }
-                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
+                let entry=owners.entry(id(h)).or_insert_with(|| owner_of(h));
+                if entry.pid!=pid(h) && class(h)!="ApplicationFrameWindow" {
+                    *entry=owner_of(h);
+                }
+                let o=entry.clone();
                 if is_shell_overlay(&class(h), &o.exe) || start_identity(&o.aumid) {
                     return None;
                 }
@@ -457,25 +462,199 @@ pub fn screenshot_picker() -> bool {
     opened
 }
 
-pub fn recording_picker() {
+pub fn recording_picker() -> bool {
     use windows::Win32::System::{Com::{CoCreateInstance, CLSCTX_INPROC_SERVER}, Variant::VARIANT};
-    if !crate::util::open("ms-screenclip:") { return; }
-    // The unpackaged shell needs only the Windows mode toggle. Selection and Start stay with the user.
-    unsafe {
-        let Ok(uia): Result<IUIAutomation> = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
-        let Ok(mode) = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("CaptureModeToggleSwitch")) else { return };
-        for _ in 0..50 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+    if SNIP_STARTING.swap(true, Relaxed) { return true; }
+    let result = (|| unsafe {
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let mode = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from("CaptureModeToggleSwitch")).ok()?;
+        if !clipping_visible() && !crate::util::open("ms-screenclip:") { return None; }
+        let mut toggled = false;
+        for _ in 0..65 {
             std::thread::sleep(Duration::from_millis(60));
+            if GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { return Some(()); }
             let w = GetForegroundWindow();
             if !process_path(pid(w)).is_some_and(|p| file_stem(&p).eq_ignore_ascii_case("SnippingTool")) { continue; }
             let Ok(root) = uia.ElementFromHandle(w) else { continue };
             let Ok(button) = root.FindFirst(TreeScope_Descendants, &mode) else { continue };
             let Ok(toggle) = button.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) else { continue };
-            if toggle.CurrentToggleState().ok() == Some(ToggleState_Off) && GetForegroundWindow() == w {
-                let _ = toggle.Toggle();
+            match toggle.CurrentToggleState() {
+                Ok(state) if state == ToggleState_On => return Some(()),
+                Ok(state) if state == ToggleState_Off && !toggled && GetForegroundWindow() == w => {
+                    toggled = toggle.Toggle().is_ok();
+                }
+                _ => {}
             }
-            break;
         }
+        None
+    })();
+    SNIP_STARTING.store(false, Relaxed);
+    result.is_some()
+}
+
+fn snapshot(dc: HDC, r: RECT, path: &std::path::Path) -> Option<()> {
+    let (width, height) = (r.right - r.left, r.bottom - r.top);
+    if width <= 0 || height <= 0 { return None; }
+    unsafe {
+        let surface = CreateCompatibleDC(Some(dc));
+        if surface.is_invalid() { return None; }
+        let bitmap = CreateCompatibleBitmap(dc, width, height);
+        if bitmap.is_invalid() { let _ = DeleteDC(surface); return None; }
+        let prev = SelectObject(surface, bitmap.into());
+        let copied = BitBlt(surface, 0, 0, width, height, Some(dc), r.left, r.top, SRCCOPY | CAPTUREBLT);
+        SelectObject(surface, prev);
+        let _ = DeleteDC(surface);
+        let pixels = copied.ok().and_then(|_| crate::image::from_hbitmap(bitmap));
+        let _ = DeleteObject(bitmap.into());
+        let mut pixels = pixels?;
+        for pixel in pixels.bgra.chunks_exact_mut(4) { pixel[3] = 255; }
+        crate::image::save_png(path, &pixels).ok()
+    }
+}
+
+pub fn game_recording(stop: bool) -> bool {
+    use windows::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+    unsafe {
+        let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, windows::core::w!(r"Local\WinSmooth.GameCapture.Stop")) else { return false };
+        let ok = !stop || SetEvent(event).is_ok();
+        let _ = windows::Win32::Foundation::CloseHandle(event);
+        ok
+    }
+}
+
+#[cfg(test)]
+#[path = "fullscreen_capture.rs"]
+mod fullscreen_capture;
+
+pub fn game_record(monitor: isize) -> std::result::Result<String, &'static str> {
+    let missing = "Install WinSmooth Accessories for recording, or use Win+Shift+R.";
+    let exe = std::env::current_exe().map_err(|_| missing)?;
+    let recorder = exe.parent().and_then(|p| p.parent()).ok_or(missing)?.join(r"wintools\wintools.exe");
+    record_with(&recorder, monitor)
+}
+
+fn record_with(recorder: &std::path::Path, monitor: isize) -> std::result::Result<String, &'static str> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    let missing = "Install WinSmooth Accessories for recording, or use Win+Shift+R.";
+    let result = Command::new(recorder).arg("--record-monitor").arg(monitor.to_string())
+        .creation_flags(0x08000000).output().map_err(|_| missing)?;
+    #[cfg(test)]
+    eprintln!("Recorder status {:?}: {}", result.status.code(), String::from_utf8_lossy(&result.stderr));
+    let file = String::from_utf8_lossy(&result.stdout).trim().to_string();
+    match result.status.code() {
+        Some(0) if std::path::Path::new(&file).is_file() => Ok(file),
+        Some(2) => Err("A recording is already running."),
+        Some(4) => Err("HEVC recording failed. Try H.264 under Settings > Gaming > Captures."),
+        Some(3) => Err("Recording stopped early. Check Videos\\Captures and free disk space."),
+        _ => Err("Could not save a recording. Check available space or try Win+Shift+R."),
+    }
+}
+
+pub fn game_shot(monitor: isize) -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())?.join("Videos").join("Captures");
+    std::fs::create_dir_all(&dir).ok()?;
+    unsafe {
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(HMONITOR(monitor as _), &mut m).ok().ok()?;
+        let t = windows::Win32::System::SystemInformation::GetLocalTime();
+        let path = dir.join(format!("WinSmooth {:04}-{:02}-{:02} {:02}-{:02}-{:02}-{:03}.png",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds));
+        let _ = DwmFlush();
+        let dc = GetDC(None);
+        if dc.is_invalid() { return None; }
+        let result = snapshot(dc, m.rcMonitor, &path);
+        ReleaseDC(None, dc);
+        result?;
+        Some(path)
+    }
+}
+
+#[test]
+fn game_capture_writes_opaque_png_from_test_surface() {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, 80, 48);
+        let prev = SelectObject(dc, bitmap.into());
+        PatBlt(dc, 0, 0, 80, 48, WHITENESS).unwrap();
+        let path = std::env::temp_dir().join(format!("winsmooth-capture-{}.png", std::process::id()));
+        let saved = snapshot(dc, RECT { left: 0, top: 0, right: 80, bottom: 48 }, &path);
+        SelectObject(dc, prev);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+        CoUninitialize();
+        saved.unwrap();
+        let png = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&png[16..24], &[0, 0, 0, 80, 0, 0, 0, 48]);
+    }
+}
+
+#[test]
+#[ignore = "Shows a moving test card on the primary display and saves a PNG and MP4 in Videos/Captures"]
+fn live_game_bar_capture() {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use std::time::Instant;
+    let exe = std::env::var_os("WINSMOOTH_TEST_RECORDER").map(std::path::PathBuf::from).unwrap_or_else(||
+        std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join(r"wintools\wintools.exe"));
+    assert!(exe.is_file() && !game_recording(false));
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(monitor, &mut m).ok().unwrap();
+        let r = m.rcMonitor;
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("STATIC"), w!("WinSmooth capture test"), WS_POPUP | WS_VISIBLE,
+            r.left, r.top, w, h, None, None, None, None).unwrap();
+        let colors = [0x342015, 0xc98537, 0xb4e2a8].map(|c| CreateSolidBrush(COLORREF(c)));
+        let draw = |x: i32| {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, Some(card), 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); }
+            let dc = GetDC(Some(card));
+            FillRect(dc, &RECT { right:w, bottom:h, ..Default::default() },colors[0]);
+            FillRect(dc, &RECT { left:0, top:h/3, right:w, bottom:2*h/3 },colors[1]);
+            FillRect(dc, &RECT { left:x, top:h/3, right:x+w/10, bottom:2*h/3 },colors[2]);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, COLORREF(0xffffff));
+            let mut label: Vec<_> = "WinSmooth    /    Capture test".encode_utf16().collect();
+            DrawTextW(dc, &mut label, &mut RECT { right:w, bottom:h/3, ..Default::default() },DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            ReleaseDC(Some(card),dc);
+            let _ = DwmFlush();
+        };
+        draw(w/3);
+        let id = monitor.0 as isize;
+        let png = game_shot(id);
+        eprintln!("Saved PNG: {}", png.is_some());
+        let child = std::thread::spawn(move || record_with(&exe, id));
+        let start = Instant::now();
+        while !child.is_finished() && start.elapsed().as_millis() < 7200 {
+            draw(((start.elapsed().as_millis() % 3400) * w as u128 / 3800) as i32);
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        let signalled = !child.is_finished() && game_recording(true);
+        if signalled {
+            while !child.is_finished() && start.elapsed().as_secs() < 14 {
+                draw(w - w/10);
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        for brush in colors { let _ = DeleteObject(brush.into()); }
+        let _ = DestroyWindow(card);
+        CoUninitialize();
+        assert!(child.is_finished(), "Capture helper did not exit");
+        let video = child.join().unwrap().unwrap();
+        assert!(signalled);
+        println!("PNG: {}\nMP4: {video}", png.unwrap().display());
     }
 }
 
@@ -603,7 +782,7 @@ fn start_or_search(name: &str) -> bool {
     ["StartMenuExperienceHost", "SearchHost", "SearchApp", "SearchUI"].iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 fn is_shell_overlay(class: &str, exe: &str) -> bool {
-    if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging") {
+    if matches!(class, "MultitaskingViewFrame" | "XamlExplorerHostIslandWindow" | "ForegroundStaging" | "Open With Dummy Window Class For Interim Dialog") {
         return true;
     }
     let name = file_stem(exe);
@@ -641,18 +820,17 @@ pub fn game_running() -> bool {
 /// and those that fill the screen with an ordinary window. `exe` is a full path in small letters.
 pub fn listed_game(exe: &str) -> bool {
     const LIST: &str = r"System\GameConfigStore\Children";
-    /// A game started for the first time may join the list a moment later, so a no is asked about again.
     const AGAIN: Duration = Duration::from_secs(5);
-    thread_local!(static LAST: RefCell<(String, bool, Option<Instant>)> = const { RefCell::new((String::new(), false, None)) });
-    if exe.is_empty() {
-        return false;
-    }
-    LAST.with_borrow_mut(|last| {
-        if last.0 != exe || !last.1 && last.2.is_none_or(|t| t.elapsed() > AGAIN) {
-            let yes = reg_keys(HKEY_CURRENT_USER, LIST).iter().any(|k| reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath").is_some_and(|p| p.to_lowercase() == exe));
-            *last = (exe.into(), yes, Some(Instant::now()));
+    thread_local!(static GAMES: RefCell<(std::collections::HashSet<String>, Option<Instant>)> = RefCell::default());
+    if exe.is_empty() { return false; }
+    GAMES.with_borrow_mut(|(games, refreshed)| {
+        if refreshed.is_none_or(|t| t.elapsed() > AGAIN) && !games.contains(exe) {
+            *games = reg_keys(HKEY_CURRENT_USER, LIST).iter().filter_map(|k| {
+                reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath").map(|p| p.to_lowercase())
+            }).collect();
+            *refreshed = Some(Instant::now());
         }
-        last.1
+        games.contains(exe)
     })
 }
 
@@ -908,6 +1086,8 @@ mod tests {
     }
     #[test]
     fn shell_overlay_identifies_windows_start_and_excludes_desktop_and_apps() {
+        assert!(is_shell_overlay("Open With Dummy Window Class For Interim Dialog", r"C:\Windows\System32\OpenWith.exe"));
+        assert!(!is_shell_overlay("Open With", r"C:\Windows\System32\OpenWith.exe"));
         assert!(start_identity("Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy!App"));
         assert!(!start_identity("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(start_or_search("SearchHost"));

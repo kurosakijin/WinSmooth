@@ -1,5 +1,5 @@
 use super::gdip as g;
-use super::icons::{folder_icon, paint_bar, play_pause_icon, prev_next_icon, speaker_icon, trash_icon};
+use super::icons::{paint_bar, play_pause_icon, prev_next_icon, speaker_icon, trash_icon};
 use super::playlist::clock;
 use super::state::*;
 use crate::{draw, gui::*, theme};
@@ -34,8 +34,8 @@ pub(super) fn paint_screen(dc: HDC, rc: RECT) {
     if rc.bottom - rc.top < px(60) || rc.right - rc.left < px(90) {
         return;
     }
-    let tile = px(108).min(rc.bottom - px(104)).max(px(48));
-    let tc = cy - px(24);
+    let tile = px(246).min(rc.bottom - px(132)).max(px(48));
+    let tc = cy - px(32);
     let tr = r(cx - tile / 2, tc - tile / 2, cx + tile / 2, tc + tile / 2);
     let rad = if sq { 0 } else { px(28) };
     g::panel(dc, tr, mix(c.bg, c.accent, 0.16), Some(mix(c.bg, c.accent, 0.42)), rad);
@@ -51,7 +51,10 @@ pub(super) fn paint_screen(dc: HDC, rc: RECT) {
             )
         }
         ScreenKind::Audio(name, line) => {
-            label(dc, "♫", tr, c.accent, 32, 400, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if !current_file().is_some_and(|p|winrust_common::media_library::thumb::draw(SCREEN_HWND.get() as HWND,dc,&p,tr,rad/2)){
+                g::circle(dc,cx as f32,tc as f32,(tile*3/4) as f32,mix(c.bg,c.accent,0.27));
+                winrust_common::media_library::canvas::glyph(dc,tr,"\u{E8D6}",c.text,(tile/3).min(px(82)));
+            }
             (name.clone(), line.clone())
         }
         ScreenKind::Video => return,
@@ -131,12 +134,14 @@ pub(super) fn paint_playlist(dc: HDC, g: &Geom) {
 }
 
 pub(super) fn paint_main(dc: HDC, rc: RECT) {
+    if super::library::paint(dc,rc){return;}
     let c = pal();
     let sq = style::style().square();
     draw::fill(dc, &rc, c.bg);
     let g = geom();
     if !g.full {
         paint_bar(dc, &g);
+        super::library::bar(dc,&g);
     }
     let caption = SUB_LINE.with_borrow(Clone::clone);
     if g.subs.bottom > g.subs.top && !caption.is_empty() {
@@ -151,53 +156,15 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     let (hot, pressed, drag) = UI.with_borrow(|u| (u.hot, u.pressed, u.drag));
     let line_h = px(4);
     let track_col = mix(c.line, c.text, 0.18);
-    let kn = |d: i32| if sq { 0 } else { d };
 
-    // ---- seek bar ----
-    let mid = (g.seek.top + g.seek.bottom) / 2;
-    let track = r(g.seek.left, mid - line_h / 2, g.seek.right, mid + line_h / 2);
-    g::round_fill(dc, track, track_col, line_h);
-    let p = PROG.get().clamp(0.0, 1.0);
-    let kx = g.seek.left as f32 + (g.seek.right - g.seek.left) as f32 * p;
-    if kx > g.seek.left as f32 + 2.0 {
-        g::round_fill(dc, r(track.left, track.top, kx.round() as i32, track.bottom), c.accent, line_h);
-    }
-    let hot_seek = hot == Part::Seek || drag == Some(Part::Seek) || pressed == Some(Part::Seek);
-    let kd = if hot_seek { px(15) } else { px(12) } as f32;
-    let ky = mid as f32;
-    if sq {
-        let (xi, h) = (kx.round() as i32, (kd / 2.0).round() as i32);
-        draw::fill(dc, &r(xi - h - 1, mid - h - 1, xi + h + 1, mid + h + 1), c.text);
-        draw::fill(dc, &r(xi - h, mid - h, xi + h, mid + h), c.accent);
-    } else {
-        g::circle(dc, kx, ky, kd + 4.0, c.bg); // a clean gap between the knob and the line
-        g::circle(dc, kx, ky, kd, if hot_seek { mix(c.accent, c.text, 0.15) } else { c.accent });
-    }
-
-    // ---- time: current time in text colour, the length dimmed ----
-    let len = DUR.get();
-    let ft = draw::Font::new(theme::ui_face(), 9, 400);
-    let total = format!("/ {}", clock(len));
-    let tw = draw::width(dc, &total, &ft);
-    let t_right = g.time.right - px(2);
-    let tr = r(t_right - tw - px(4), g.time.top, t_right, g.time.bottom);
-    draw::text(dc, &total, tr, c.dim, &ft, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-    let cr = r(g.time.left, g.time.top, tr.left - px(4), g.time.bottom);
-    draw::text(dc, &clock(POS.get()), cr, c.text, &ft, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-
-    // ---- Open pill ----
-    let hot_open = hot == Part::Open;
-    let press_open = pressed == Some(Part::Open);
-    let back = if press_open { c.active } else if hot_open { c.hover } else { mix(c.bg, c.text, 0.03) };
-    let border = if hot_open || press_open { mix(c.line, c.accent, 0.55) } else { c.line };
-    g::panel(dc, g.open_btn, back, Some(border), kn(px(11)));
-    folder_icon(dc, r(g.open_btn.left + px(10), g.open_btn.top, g.open_btn.left + px(32), g.open_btn.bottom), c.text);
-    label(dc, t!("Открыть…", "Open…", ar: "فتح…", ja: "開く…", pt: "Abrir…", zh: "打开…", es: "Abrir…", de: "Öffnen…", fr: "Ouvrir…", tr: "Aç…", tw: "開啟…", uk: "Відкрити…", pl: "Otwórz…"), r(g.open_btn.left + px(34), g.open_btn.top, g.open_btn.right - px(8), g.open_btn.bottom), c.text, 9, 400, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    paint_seek(dc,rc.right,g.seek);
+    super::library::now_playing(dc,&g,hot);
 
     // ---- previous / next ----
     let round_back = |part: Part, rect: &RECT| {
-        if hot == part || pressed == Some(part) {
-            let col = if pressed == Some(part) { c.active } else { c.hover };
+        let amount=FADE.with_borrow(|f| f.amount(part,hot==part));
+        if amount>0. || pressed == Some(part) {
+            let col = if pressed == Some(part) { c.active } else { mix(c.bg,c.hover,amount) };
             if sq {
                 draw::fill(dc, rect, col);
             } else {
@@ -214,7 +181,7 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     // ---- play / pause ----
     let ink = draw::on(c.accent);
     let (pcx, pcy) = ((g.play_btn.left + g.play_btn.right) as f32 / 2.0, (g.play_btn.top + g.play_btn.bottom) as f32 / 2.0);
-    let play_back = mix(c.accent, ink, if pressed == Some(Part::Play) { 0.24 } else if hot == Part::Play { 0.13 } else { 0.0 });
+    let play_back = mix(c.accent, ink, if pressed == Some(Part::Play) { 0.24 } else { 0.13*FADE.with_borrow(|f|f.amount(Part::Play,hot==Part::Play)) });
     if sq {
         draw::fill(dc, &g.play_btn, play_back);
         draw::fill(dc, &inset(g.play_btn, 1, 1), play_back);
@@ -261,3 +228,58 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     }
 }
 
+
+pub(super) fn paint_strip(h: HWND,g: Geom){
+    unsafe {
+        let mut ps:PAINTSTRUCT=std::mem::zeroed();
+        let dc=BeginPaint(h,&mut ps);
+        let mut rc:RECT=std::mem::zeroed();
+        GetClientRect(h,&mut rc);
+        let height=g.seek.bottom-g.seek.top;
+        let tmp=CreateCompatibleDC(dc);
+        let bmp=CreateCompatibleBitmap(dc,rc.right,height);
+        if !tmp.is_null() && !bmp.is_null() {
+            let old=SelectObject(tmp,bmp);
+            draw::fill(tmp,&r(0,0,rc.right,height),pal().bg);
+            paint_seek(tmp,rc.right,r(g.seek.left,0,g.seek.right,height));
+            BitBlt(dc,0,g.seek.top,rc.right,height,tmp,0,0,SRCCOPY);
+            SelectObject(tmp,old);
+        }
+        DeleteObject(bmp);
+        DeleteDC(tmp);
+        EndPaint(h,&ps);
+    }
+}
+
+fn paint_seek(dc:HDC, right:i32, seek:RECT){
+    let c=pal();
+    let sq=style::style().square();
+    let (hot,pressed,drag)=UI.with_borrow(|u|(u.hot,u.pressed,u.drag));
+    let line_h=px(4);
+    let track_col=mix(c.line,c.text,0.18);
+    let time=super::timeline::time();
+    // ---- seek bar ----
+    let mid = (seek.top + seek.bottom) / 2;
+    let track = r(seek.left, mid - line_h / 2, seek.right, mid + line_h / 2);
+    g::round_fill(dc, track, track_col, line_h);
+    let p = (time as f64 / DUR.get().max(1) as f64).clamp(0.,1.) as f32;
+    let kx = seek.left as f32 + (seek.right - seek.left) as f32 * p;
+    if kx > seek.left as f32 + 2.0 {
+        g::round_fill(dc, r(track.left, track.top, kx.round() as i32, track.bottom), c.accent, line_h);
+    }
+    let hot_seek = hot == Part::Seek || drag == Some(Part::Seek) || pressed == Some(Part::Seek);
+    let kd = px(12) as f32 + px(4) as f32*FADE.with_borrow(|f| f.amount(Part::Seek,hot_seek));
+    let ky = mid as f32;
+    if sq {
+        let (xi, h) = (kx.round() as i32, (kd / 2.0).round() as i32);
+        draw::fill(dc, &r(xi - h - 1, mid - h - 1, xi + h + 1, mid + h + 1), c.text);
+        draw::fill(dc, &r(xi - h, mid - h, xi + h, mid + h), c.accent);
+    } else {
+        g::circle(dc, kx, ky, kd + 4.0, c.bg); // a clean gap between the knob and the line
+        g::circle(dc, kx, ky, kd, if hot_seek { mix(c.accent, c.text, 0.15) } else { c.accent });
+    }
+
+    let clock_flags=DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+    label(dc,&clock(time),r(px(8),seek.top,seek.left-px(3),seek.bottom),c.dim,9,400,clock_flags);
+    label(dc,&clock(DUR.get()),r(seek.right+px(3),seek.top,right-px(8),seek.bottom),c.dim,9,400,clock_flags);
+}

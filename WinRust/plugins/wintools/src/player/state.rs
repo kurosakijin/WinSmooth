@@ -5,9 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use windows::Win32::Media::MediaFoundation::IMFPMediaPlayer;
 
-pub(super) const EXTS: [&str; 16] = ["mp3", "wav", "wma", "m4a", "aac", "flac", "ogg", "opus", "mp4", "m4v", "mkv", "avi", "wmv", "mov", "webm", "3gp"];
-pub(super) const VIDEO: [&str; 8] = ["mp4", "m4v", "mkv", "avi", "wmv", "mov", "webm", "3gp"];
-pub(super) const FILTER: &str = "Media|*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.mp4;*.m4v;*.mkv;*.avi;*.wmv;*.mov;*.webm;*.3gp|*.*|*.*|";
+pub(super) use winrust_common::media_formats::filter;
 pub(super) const TICKS: i64 = 10_000_000; // MFPlay times are in 100 ns
 
 /// Part of the painted window under the pointer.
@@ -15,6 +13,10 @@ pub(super) const TICKS: i64 = 10_000_000; // MFPlay times are in 100 ns
 pub(super) enum Part {
     None,
     Menu(usize),
+    Library,
+    Queue,
+    Skip(i64),
+    Fullscreen,
     Open,
     Prev,
     Play,
@@ -45,7 +47,6 @@ pub(super) struct Geom {
     pub(super) trash_btn: RECT,
     pub(super) vol_icon: RECT,
     pub(super) vol: RECT,
-    pub(super) time: RECT,
     pub(super) playlist: RECT,
     pub(super) list_shown: bool,
     pub(super) full: bool,
@@ -65,7 +66,6 @@ pub(super) const EMPTY_GEOM: Geom = Geom {
     trash_btn: r(0, 0, 0, 0),
     vol_icon: r(0, 0, 0, 0),
     vol: r(0, 0, 0, 0),
-    time: r(0, 0, 0, 0),
     playlist: r(0, 0, 0, 0),
     list_shown: false,
     full: false,
@@ -102,6 +102,7 @@ thread_local! {
     pub(super) static DUR: Cell<i64> = const { Cell::new(0) };
     pub(super) static PLAYING: Cell<bool> = const { Cell::new(false) };
     pub(super) static PLAYED: Cell<bool> = const { Cell::new(false) }; // this file was seen playing and did not end yet
+    pub(super) static FADE: std::cell::RefCell<winrust_common::motion::Hover<Part>> = const {std::cell::RefCell::new(winrust_common::motion::Hover::new())};
     pub(super) static SHOWN: Cell<Option<Shown>> = const { Cell::new(None) }; // what the last full repaint of the main window showed
     pub(super) static PENDING: Cell<u32> = const { Cell::new(0) }; // timer ticks left in which the play button keeps the state its click asked for
     pub(super) static REST: Cell<((i32, i32), u32)> = const { Cell::new(((0, 0), 0)) }; // where the pointer is and for how many timer ticks
@@ -186,6 +187,7 @@ pub(super) fn volume() -> f32 {
 pub(super) fn set_vol(v: f32) {
     let v = v.clamp(0.0, 1.0);
     VOL.set(v);
+    super::engine::change("volume",(v*100.).round());
     if let Some(p) = player() {
         unsafe {
             let _ = p.SetVolume(v);

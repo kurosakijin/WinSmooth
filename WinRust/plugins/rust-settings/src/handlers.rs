@@ -140,9 +140,13 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                     SetCapture(hwnd);
                 }
             }
+            Some(Act::About(action)) => about::press(hwnd, action),
             Some(Act::Part(i, part, r)) => overview::press(hwnd, i, part, r, x),
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => previous(hwnd),
+                sidebar::Nav::Parent if APP.with_borrow(|a|!a.home && a.page==SECURITY_PAGE && !security::is_home()) => {
+                    previous(hwnd);
+                }
                 sidebar::Nav::Parent => {
                     let hub = APP.with_borrow(|a| a.hub);
                     if APP.with_borrow(|a| !show_back(a) && a.history.last().is_some_and(|p| p.0 && p.1 == hub)) {

@@ -1,7 +1,11 @@
-//! Audio and video through Media Foundation (MFPlay), so whatever codecs Windows has. The playlist is the file's folder,
+//! Audio and video with bundled libmpv and a Windows Media Foundation fallback. The playlist is the file's folder,
 //! or what was dropped / loaded from .m3u. Subtitles come from .srt files and show in a strip under the picture.
 //! The window is hand-painted in the WinRust palette (draw.rs, theme.rs): it takes the style picked in the bar live.
 mod delete;
+pub(crate) mod engine;
+mod fallback;
+mod timeline;
+mod library;
 mod gdip;
 mod icons;
 mod layout;
@@ -13,7 +17,7 @@ mod wndproc;
 
 
 use gdip as g;
-use media::{mfplay_create, no_mfplay, open_all};
+use media::open_all;
 use wndproc::proc;
 use crate::gui::*;
 use std::path::PathBuf;
@@ -21,19 +25,15 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use winrust_common::t;
 
 pub fn run(path: Option<PathBuf>) {
-    if mfplay_create().is_none() {
-        msg_box(std::ptr::null_mut(), no_mfplay(), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
-        return;
-    }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     g::start();
     state::load_vol();
-    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", ar: "المشغّل", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı", pl: "Odtwarzacz"), 900, 580, proc, MAIN, 0);
-    if let Some(p) = path {
-        open_all(h, vec![p]);
-    }
+    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", ar: "المشغّل", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı", pl: "Odtwarzacz"), 1060, 692, proc, MAIN, 0);
+    if let Some(p) = path.filter(|p| p != std::path::Path::new("--videos") && p != std::path::Path::new("--music")) {
+        if p.is_dir() { library::show(h,Some(p)); } else { open_all(h, vec![p]); }
+    } else { library::show(h,None); }
     crate::gui::run(h, &[(false, VK_LEFT, 40), (false, VK_RIGHT, 41), (false, VK_UP, 42), (false, VK_DOWN, 43), (false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22), (false, b'M' as u16, 26)]);
 }
 

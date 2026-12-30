@@ -43,9 +43,10 @@ fn drive_item(d: &Drive) -> NavItem {
 pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, right: i32, hot: i32, pin_hot: bool, f_head: HFONT, f_glyph: HFONT) {
     let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
     let hud = hot == i as i32;
-    if drop || hud { fill(dc, rc(sc(8), y, right, y + sc(compact::cur().nav_head)), pal().hover, sc(8)); }
+    let amount = hv(5000 + i as i32, drop || hud);
+    super::paint::fill_opacity(dc, rc(sc(8), y, right, y + sc(compact::cur().nav_head)), pal().hover, sc(8), amount);
     if i > 0 { fill(dc, rc(sc(16), y, right - sc(8), y + sc(1).max(1)), pal().line, 0); } // hairline above each section but the first
-    let ink = if drop { pal().accent } else if hud { pal().text } else { pal().dim };
+    let ink = if drop { pal().accent } else { mix(pal().dim, pal().text, amount) };
     SelectObject(dc, f_head);
     text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), right - sc(22), y + sc(compact::cur().nav_head)), ink, DT_LEFT);
     // a chevron at the right: a click on the heading folds or unfolds its section
@@ -64,8 +65,8 @@ pub fn nav_init(h: HWND) {
         let rows = pin_rows();
         pin_count = rows.len();
         v.extend(rows);
-        if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
-            v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None, sec: None });
+        for (title,p) in crate::workspace::cloud::places() {
+            v.push(NavItem { title, path: p, glyph: ONEDRIVE_GLYPH, cap: None, sec: None });
         }
         if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None }); }
         let favorites = labels::folders();

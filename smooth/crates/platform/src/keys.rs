@@ -20,6 +20,7 @@ pub enum Key {
     AdminApp(usize),
     Peek(bool),
     Desktop(u16),
+    SendDesktop(bool),
     Quick,
     /// Win+N: the notifications in the home panel.
     Notifications,
@@ -283,6 +284,10 @@ impl Machine {
         }
         if self.win {
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
+            if on.shell && ctrl && self.shift && !self.alt && matches!(v, VK_LEFT | VK_RIGHT) {
+                self.kept = true;
+                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::SendDesktop(v == VK_RIGHT)) };
+            }
             if on.shell && ctrl && !self.alt && !self.shift && matches!(v, VK_D | VK_LEFT | VK_RIGHT | VK_F4) {
                 self.kept = true;
                 return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Desktop(vk)) };
@@ -313,7 +318,7 @@ impl Machine {
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
-                    0x44 | 0x45 | 0x49 | 0x52 if on.files && !self.shift => Some(Key::Native(vk, false)),
+                    0x44 | 0x45 | 0x47 | 0x49 | 0x52 if on.files && !self.shift => Some(Key::Native(vk, false)),
                     0x42 if !self.shift => Some(Key::Tray),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
@@ -342,7 +347,7 @@ impl Machine {
 
 fn shell_key(v: VIRTUAL_KEY, shift: bool) -> bool {
     if shift {
-        matches!(v, VK_S | VK_R | VK_M | VK_T | VK_SPACE | VK_UP | VK_DOWN)
+        matches!(v, VK_S | VK_R | VK_M | VK_T | VK_SPACE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT)
     } else {
         matches!(v, VK_TAB | VK_E | VK_D | VK_I | VK_R | VK_M | VK_HOME | VK_T | VK_X | VK_SPACE | VK_PAUSE
             | VK_OEM_PERIOD | VK_OEM_1 | VK_W | VK_P | VK_G | VK_Z | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN)
@@ -568,6 +573,18 @@ mod tests {
         }
     }
     #[test]
+    fn game_bar_works_in_the_shell_and_paired_apps_without_reopening_start() {
+        for win in [LWIN,VK_RWIN.0] {
+            for (shell,files,win_only) in [(true,true,false),(true,false,true),(false,true,false)] {
+                let on=On{shell,files,win_only,win:!win_only,..ALL};
+                let v=run(&mut Machine::default(), &on, &[(win,true),(VK_G.0,true),(VK_G.0,true),(VK_G.0,false),(win,false)]);
+                assert_eq!(v.iter().filter_map(|e|e.key).collect::<Vec<_>>(),[Key::Native(VK_G.0,false)]);
+                assert!(v[1..4].iter().all(|e|e.swallow));
+            }
+        }
+    }
+
+    #[test]
     fn game_mode_keeps_win_combinations_native() {
         let on = On { win_only: true, win: false, files: false, shell: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
@@ -724,6 +741,14 @@ mod tests {
             let v = run(&mut m, &shell, &seq);
             assert_eq!(v.iter().filter_map(|v| v.key).collect::<Vec<_>>(), [Key::Native(key.0, shift)]);
             assert!(v[1].swallow && v[2].swallow && v[3].swallow);
+        }
+        for key in [VK_LEFT, VK_RIGHT] {
+            let mut m = Machine::default();
+            m.step(VK_LSHIFT.0, true, &shell, 0, false);
+            let v = run(&mut m, &shell, &[(LWIN,true),(key.0,true),(key.0,false),(LWIN,false)]);
+            assert_eq!(v[1].key, Some(Key::Native(key.0,true)));
+            let v = run(&mut Machine::default(), &shell, &[(LWIN,true),(VK_LCONTROL.0,true),(VK_LSHIFT.0,true),(key.0,true),(key.0,false),(LWIN,false)]);
+            assert_eq!(v.iter().filter_map(|v| v.key).collect::<Vec<_>>(), [Key::SendDesktop(key == VK_RIGHT)]);
         }
         for key in [VK_L, VK_K] {
             let v = run(&mut Machine::default(), &shell, &[(LWIN, true), (key.0, true), (key.0, false), (LWIN, false)]);

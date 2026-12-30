@@ -198,6 +198,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
             let order = APP_ORDER.lock().map_or(AppOrder::Name, |o| *o);
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, order)))
         }
+        41..=DRIVER_PAGE => Some(advanced::rows(page)),
         26 | 31 | 33 | 36 | 37 | 39 | 40 => Some(catalog::rows(page)),
         WU_PAGE => Some(wu_rows()),
         DEFAULT_APPS_PAGE => Some(default_apps::rows()),

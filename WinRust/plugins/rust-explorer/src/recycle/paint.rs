@@ -234,17 +234,10 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
             put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             crate::ui::fill_rect_solid(dc, &rc(0, r.top, cr.right, r.bottom), crate::ui::listbg());
             let sel = put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED != 0;
-            let hot = crate::ui::row_hot() == i as isize;
             let focus = GetFocus() == list;
             let pill = rc(crate::ui::sc(6), r.top + crate::ui::sc(2), cr.right - crate::ui::sc(6), r.bottom - crate::ui::sc(2));
-            let bg = match (sel, focus) {
-                (true, true) => mix(crate::ui::listbg(), pal.accent, if hot { 0.26 } else { 0.20 }),
-                (true, false) => mix(crate::ui::listbg(), pal.text, 0.10),
-                _ if hot => mix(crate::ui::listbg(), pal.text, 0.055),
-                _ => crate::ui::listbg(),
-            };
-            if bg != crate::ui::listbg() { crate::ui::fill(dc, pill, bg, crate::ui::sc(10)); }
-            if sel { crate::ui::fill(dc, rc(pill.left, pill.top + crate::ui::sc(8), pill.left + crate::ui::sc(3), pill.bottom - crate::ui::sc(8)), if focus { pal.accent } else { pal.dim }, crate::ui::sc(3)); }
+            let bg = crate::ui::card_bg(sel,crate::ui::row_amount(i as isize),focus);
+            crate::ui::selection_face(dc,pill,bg,sel,focus);
             let cw = [
                 put(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
                 put(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,

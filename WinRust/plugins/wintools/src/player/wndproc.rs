@@ -1,6 +1,6 @@
 use super::layout::{activate, fullscreen, hit, layout, make_menus};
-use super::media::{frac, load_subs, open_all, save_list, seek_by, seek_to, set_rate, step, tick, toggle};
-use super::paint::{paint_main, paint_screen};
+use super::media::{frac, load_subs, open_all, save_list, seek_by, set_rate, step, tick, toggle};
+use super::{timeline,paint::{paint_main, paint_screen, paint_strip}};
 use super::state::*;
 use crate::{draw, gui::*};
 use windows_sys::Win32::{
@@ -13,6 +13,12 @@ use winrust_common::t;
 thread_local!(static WHEEL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }); // what is left of a row over the playlist
 
 pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg==winrust_common::media_library::thumb::READY {
+        redraw(h);
+        let owner=unsafe { GetParent(h) };
+        if !owner.is_null() {redraw(owner);}
+        return 0;
+    }
     match msg {
         WM_ERASEBKGND => 1,
         WM_PAINT => {
@@ -45,7 +51,16 @@ pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, 
     }
 }
 
+fn fade_step(h: HWND) {
+    FADE.with_borrow_mut(|f| {f.step(h as isize);});
+    redraw(h);
+}
+
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg==winrust_common::media_library::thumb::READY && SCREEN_HWND.get()!=0 {
+        redraw(SCREEN_HWND.get() as HWND);
+    }
+    if super::library::message(h,msg,wp,lp){return 0;}
     match msg {
         WM_CREATE => {
             let screen = unsafe {
@@ -60,13 +75,14 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     ..std::mem::zeroed()
                 };
                 RegisterClassW(&wc);
-                CreateWindowExW(0, cls.as_ptr(), w("").as_ptr(), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, h, std::ptr::null_mut(), inst, std::ptr::null())
+                CreateWindowExW(0, cls.as_ptr(), w("").as_ptr(), WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0, h, std::ptr::null_mut(), inst, std::ptr::null())
             };
             SCREEN_HWND.set(screen as isize);
+            super::library::init(h);
             make_menus();
             unsafe {
                 DragAcceptFiles(h, 1);
-                SetTimer(h, 1, 250, None);
+                SetTimer(h, 1, 125, None);
             }
         }
         WM_GETMINMAXINFO if FULL.get().is_none() => {
@@ -77,10 +93,17 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             layout(h);
         }
         WM_PAINT => {
-            draw::paint(h, paint_main);
+            let mut dirty:RECT=unsafe{std::mem::zeroed()};
+            let g=geom();
+            if !g.full && !winrust_common::media_library::visible() && unsafe{GetUpdateRect(h,&mut dirty,0)}!=0 &&
+                dirty.top>=g.seek.top && dirty.bottom<=g.seek.bottom {
+                paint_strip(h,g);
+            } else { draw::paint(h, paint_main); }
         }
         WM_ERASEBKGND => {}
-        WM_TIMER => {
+        WM_TIMER if wp==timeline::FRAME => timeline::frame(h),
+        WM_TIMER if wp==winrust_common::motion::FADE_FRAME => fade_step(h),
+        WM_TIMER if wp==1 => {
             tick(h);
         }
         WM_MOUSEMOVE => {
@@ -89,7 +112,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let part = hit(&g, x, y);
             let drag = UI.with_borrow(|u| u.drag);
             match drag {
-                Some(Part::Seek) => PROG.set(frac(&g.seek, x)),
+                Some(Part::Seek) => {timeline::preview(x,wp & 4 != 0,false);},
                 Some(Part::Volume) => set_vol(frac(&g.vol, x)),
                 _ => {}
             }
@@ -105,11 +128,15 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     changed = true;
                 }
             });
-            if changed || drag.is_some() {
-                redraw(h);
-            }
+            if changed {
+                FADE.with_borrow_mut(|f| f.set((part!=Part::None).then_some(part)));
+                fade_step(h);
+            } else if drag==Some(Part::Seek) { timeline::strip(h); }
+            else if drag.is_some() { redraw(h); }
         }
         WM_MOUSELEAVE => {
+            FADE.with_borrow_mut(|f|f.set(None));
+            fade_step(h);
             UI.with_borrow_mut(|u| {
                 u.tracking = false;
                 if u.drag.is_none() {
@@ -129,7 +156,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         u.drag = Some(Part::Seek);
                         u.pressed = None;
                     });
-                    PROG.set(frac(&g.seek, x));
+                    timeline::preview(x,wp & 4 != 0,true);
                     unsafe { SetCapture(h) };
                 }
                 Part::Volume => {
@@ -152,8 +179,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             match drag {
                 Some(Part::Seek) => {
                     UI.with_borrow_mut(|u| u.drag = None);
+                    let pos=timeline::preview(x,wp & 4 != 0,false);
+                    timeline::commit(pos);
                     unsafe { ReleaseCapture() };
-                    seek_to(frac(&g.seek, x));
                 }
                 Some(Part::Volume) => {
                     set_vol(frac(&g.vol, x));
@@ -172,6 +200,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             redraw(h);
         }
         WM_CAPTURECHANGED => {
+            timeline::cancel();
             UI.with_borrow_mut(|u| {
                 u.drag = None;
                 u.pressed = None;
@@ -183,6 +212,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let (sx, sy) = draw::point(lp);
             let mut pt = POINT { x: sx, y: sy };
             unsafe { ScreenToClient(h, &mut pt) };
+            if wp & 4 != 0 && draw::inside(&g.seek,(pt.x,pt.y)) {
+                timeline::commit(POS.get()+((wp>>16) as i16 as i64).signum()*(TICKS/1000));
+                timeline::strip(h);
+                return 0;
+            }
             if g.list_shown && draw::inside(&g.playlist, (pt.x, pt.y)) {
                 let delta = (wp >> 16) as i16 as i32;
                 // three rows a notch; touchpads and fine wheels send small parts of one
@@ -213,7 +247,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_COMMAND => {
             match wp & 0xffff {
             3 => {
-                if let Some(p) = open_file(h, FILTER) {
+                if let Some(p) = open_file(h, filter()) {
                     open_all(h, vec![p]);
                 }
             }
@@ -266,6 +300,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             open_all(h, files);
         }
         WM_DESTROY => {
+            super::engine::stop();
             save_vol();
             unsafe {
                 KillTimer(h, 1);

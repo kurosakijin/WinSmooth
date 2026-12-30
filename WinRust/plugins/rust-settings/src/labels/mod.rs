@@ -37,7 +37,7 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     }
     match key {
         "regionlanguage" | "dateandtime" => return 17,
-        "easeofaccess-mousepointer" | "easeofaccess-mousepointerandtouch" => return 24,
+        "easeofaccess-mousepointerandtouch" => return 45,
         "easeofaccess-textcursor" => return 27,
         "appsfeatures" | "installed-apps" | "appsfeatures-app" => return APPS_PAGE,
         "keyboardshortcuts" => return SHORTCUTS_PAGE,

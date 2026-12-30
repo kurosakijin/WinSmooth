@@ -1,5 +1,5 @@
 //! Screen recording: the MP4 file (H.264 and AAC) through Media Foundation, Windows' own encoders.
-use super::plan::{FPS, HZ, bitrate};
+use super::plan::{fps, hevc, HZ, bitrate};
 use std::{ffi::c_void, path::Path, ptr::null_mut};
 use windows::{
     Win32::{Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D}, Media::MediaFoundation::*},
@@ -73,7 +73,7 @@ impl Mf {
     unsafe fn picture(&self, sub: &GUID, w: i32, h: i32) -> Result<IMFMediaType> {
         let t = self.kind(&MFMediaType_Video, sub)?;
         t.SetUINT64(&MF_MT_FRAME_SIZE, (w as u64) << 32 | h as u64)?;
-        t.SetUINT64(&MF_MT_FRAME_RATE, (FPS as u64) << 32 | 1)?;
+        t.SetUINT64(&MF_MT_FRAME_RATE, (fps() as u64) << 32 | 1)?;
         t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, 1 << 32 | 1)?;
         t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
         Ok(t)
@@ -96,7 +96,7 @@ impl Drop for Mf {
 
 /// When picture number `n` is shown, 100 ns.
 fn time_of(n: i64) -> i64 {
-    n * 10_000_000 / FPS
+    n * 10_000_000 / fps()
 }
 
 /// One file being written.
@@ -118,11 +118,12 @@ impl<'a> Mp4<'a> {
         let url = crate::wide(&path.to_string_lossy());
         let out: IMFSinkWriter = made(|p| (mf.writer)(PCWSTR(url.as_ptr()), null_mut(), a.as_raw(), p))?;
 
-        let coded = mf.picture(&MFVideoFormat_H264, w, h)?;
+        let codec = if hevc() { MFVideoFormat_HEVC } else { MFVideoFormat_H264 };
+        let coded = mf.picture(&codec, w, h)?;
         coded.SetUINT32(&MF_MT_AVG_BITRATE, bitrate(w, h))?;
         // Main, not High: a graphics card's encoder can announce High's 8x8 transform in the file's header and not use it, and
         // every player then shows coloured noise (#2391). Main has no such switch.
-        coded.SetUINT32(&MF_MT_MPEG2_PROFILE, 77)?;
+        if !hevc() { coded.SetUINT32(&MF_MT_MPEG2_PROFILE, 77)?; }
         let video = out.AddStream(&coded)?;
         let raw = mf.picture(&MFVideoFormat_RGB32, w, h)?;
         raw.SetUINT32(&MF_MT_DEFAULT_STRIDE, w as u32 * 4)?; // positive: the top row first

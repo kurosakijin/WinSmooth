@@ -33,6 +33,7 @@ impl MenuTarget {
     }
     fn intercept_verb(&self, verb: Option<&str>, undoable: bool, explorer_ready: bool) -> Option<MenuChoice> {
         match verb {
+            Some("open") if matches!(self, Self::Selection(files) if files.iter().any(|p| crate::actions::media_tool(p).is_some())) => Some(MenuChoice::Custom(crate::MENU_OPEN)),
             // the shell's "properties" verb fails from this host (#1106, #2625): ours opens it
             Some("properties") if self.intercept_properties() => Some(MenuChoice::Custom(crate::MENU_PROPERTIES)),
             // without Explorer as the shell, Windows' "openas" spawns an invisible OpenWith.exe (#3559, #3710): use ours

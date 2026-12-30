@@ -75,12 +75,34 @@ impl Drop for ComStaGuard {
     }
 }
 
+fn open_document(file: &str) -> bool {
+    let path = std::path::Path::new(file);
+    if !path.is_absolute() || matches!(path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+        "exe" | "lnk" | "bat" | "com" | "cmd" | "msi" | "url") || !winrust_common::settings::rust_shell() { return false; }
+    path.is_file() && winrust_common::file_manager().is_some_and(|rx| {
+        std::process::Command::new(rx).arg("--open-item").arg(path).spawn().is_ok()
+    })
+}
+
 pub(crate) fn launch_row(mut p: String) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     if let Some(id) = winrust_common::apps::id_of(&p) {
+        if winrust_common::settings::rust_shell() {
+            let root = std::path::PathBuf::from(winrust_common::launch::program_files_dir());
+            let package = id.split_once('!').map(|v| v.0.to_ascii_lowercase());
+            let opened = match package.as_deref() {
+                Some("microsoft.windows.photos_8wekyb3d8bbwe" | "microsoft.onedrive.photos_8wekyb3d8bbwe") =>
+                    std::process::Command::new(root.join(r"photoview\photoview.exe")).spawn().is_ok(),
+                Some("microsoft.zunemusic_8wekyb3d8bbwe" | "microsoft.zunevideo_8wekyb3d8bbwe") =>
+                    std::process::Command::new(root.join(r"wintools\wintools.exe")).arg("player").arg(if id.to_ascii_lowercase().contains("zunevideo_") { "--videos" } else { "--music" }).spawn().is_ok(),
+                _ => false,
+            };
+            if opened { return true; }
+        }
         if winrust_common::apps::activate(id) { return true; }
         p = winrust_common::apps::program_path(id).unwrap_or(p);
     }
+    if open_document(&p) { return true; }
     unsafe {
         if let Some(rx) = winrust_common::file_manager().filter(|_| std::path::Path::new(&p).is_dir())
             && std::process::Command::new(rx).arg(&p).spawn().is_ok()
@@ -117,7 +139,7 @@ pub(crate) fn command_parts(line: &str) -> (String, String) {
 /// Only interactive Run supplies a line to try as an app name if the shell cannot find the command.
 pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
-    if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
+    if !admin && args.is_empty() && (open_document(&file) || winrust_common::open_this_pc(&file)) {
         return true;
     }
     let (file, args) = run::control_applet(file, args);

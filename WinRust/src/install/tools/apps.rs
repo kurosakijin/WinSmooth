@@ -4,6 +4,9 @@ use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG};
 pub(crate) fn st_install() -> Result<(), String> {
     migrate_link("rust-settings", "Rust Control Panel");
     let r = tool_install("rust-settings.exe", &st_dir(), Some("Rust Control Panel")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None));
+    if r.is_ok() {
+        soft("Rust Defender", shortcut(&start_lnk("Rust Defender"), &st_dir().join("rust-settings.exe"), "rustdefender"));
+    }
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
     if player.is_file() {
@@ -21,6 +24,7 @@ pub(crate) fn st_install() -> Result<(), String> {
 pub(crate) fn st_uninstall() -> Result<(), String> {
     soft("Windows Terminal", i18n::terminal::disable().map_err(|e| e.to_string()));
     let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustWallpaper");
+    let _ = fs::remove_file(start_lnk("Rust Defender"));
     tool_remove("rust-settings"); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting
     let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "WinRustNightLight");

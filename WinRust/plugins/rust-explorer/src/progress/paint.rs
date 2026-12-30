@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::GetClientRect,
 };
 
-pub(super) struct Lay { pause: RECT, cancel: RECT, details: RECT }
+pub(super) struct Lay { pause: RECT, cancel: RECT, details: RECT, options: RECT }
 
 /// Bottom-right buttons: Pause/Resume next to Cancel/Close, tight to the bottom edge so the detail lines above
 /// (in particular a long "current file" name) never run under them.
@@ -24,8 +24,9 @@ pub(super) fn lay(w: i32, h: i32) -> Lay {
     let bottom = h - ui::sc(14);
     let cancel = RECT { left: w - pad - bw, top: bottom - bh, right: w - pad, bottom };
     let pause = RECT { left: cancel.left - ui::sc(8) - bw, top: cancel.top, right: cancel.left - ui::sc(8), bottom: cancel.bottom };
-    let details = RECT { left: pad - ui::sc(6), right: pause.left - ui::sc(20), ..pause };
-    Lay { pause, cancel, details }
+    let options = RECT { left: pause.left - ui::sc(116), right: pause.left - ui::sc(8), ..pause };
+    let details = RECT { left: pad - ui::sc(6), right: options.left - ui::sc(6), ..pause };
+    Lay { pause, cancel, details, options }
 }
 
 pub(super) unsafe fn hit(hw: HWND, x: i32, y: i32) -> Action {
@@ -38,7 +39,7 @@ pub(super) unsafe fn hit(hw: HWND, x: i32, y: i32) -> Action {
             return panel.buttons(rc).into_iter().find(|(_, r, _)| inside(r)).map_or(Action::None, |(action, _, _)| action);
         }
         let l = lay(rc.right, rc.bottom);
-        if inside(&l.details) { Action::Details } else if inside(&l.cancel) { Action::Cancel } else if !s.done && inside(&l.pause) { Action::Pause } else { Action::None }
+        if inside(&l.details) { Action::Details } else if inside(&l.cancel) { Action::Cancel } else if !s.done && inside(&l.options) && crate::actions::copy_active() { Action::Options } else if !s.done && inside(&l.pause) { Action::Pause } else { Action::None }
     }))
 }
 
@@ -319,6 +320,11 @@ unsafe fn paint_into(dc: HDC, rc: RECT) {
         ui::text(dc, label, RECT { left: pad + ui::sc(26), ..l.details }, p.text, DT_LEFT);
     }
     if !snap.done && snap.panel.is_none() {
+        if crate::actions::copy_active() {
+            let count = crate::actions::waiting();
+            let label = if count > 0 { format!("Queue ({count})") } else { crate::workspace::speed_label() };
+            draw_button(dc, l.options, &label, false, hot == Action::Options);
+        }
         draw_button(dc, l.pause, pause_label(snap.paused), true, hot == Action::Pause);
     }
     let close_label = if snap.done {

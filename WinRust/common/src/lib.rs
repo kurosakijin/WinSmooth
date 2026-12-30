@@ -13,6 +13,9 @@ pub mod adaptive_brightness;
 pub mod audio;
 pub mod apps;
 pub mod assoc;
+pub mod media_formats;
+#[cfg(feature = "media-library")]
+pub mod media_library;
 pub mod backbuf;
 pub mod bar_displays;
 pub mod barmenu;
@@ -79,6 +82,7 @@ pub mod svc;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
+pub mod webview;
 pub mod wintools;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};

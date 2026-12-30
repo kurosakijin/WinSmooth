@@ -29,9 +29,10 @@ impl App {
     pub(crate) fn change_desktop(&mut self, index: usize, remove: bool) {
         self.close(!remove && index == self.st.desktops.current);
         if remove {
-            self.st.desktops.remove(index);
+            self.remove_desktop(index);
         } else {
             self.st.desktops.select(index, self.lister.list());
+            self.sync_desktops();
         }
         self.windows();
         self.after(Tick::Windows, 300);
@@ -56,6 +57,18 @@ impl App {
             self.say(tr("Show desktop"), tr("That did not work"));
         }
     }
+    pub(crate) fn record_screen(&mut self) {
+        self.expect();
+        self.close(false);
+        let link = self.link.clone();
+        util::thread("recording-picker", move || {
+            std::thread::sleep(Duration::from_millis(350));
+            if !wins::recording_picker() {
+                link.send(jobs::Msg::RecordingFailed);
+            }
+        });
+    }
+
     pub(crate) fn screenshot(&mut self, from_panel: bool) {
         self.expect();
         self.close(false);
@@ -186,6 +199,7 @@ impl App {
             Act::ShowDesktop => self.show_desktop(),
             Act::Desktop(i) => self.change_desktop(i, false),
             Act::RemoveDesktop(i) => self.change_desktop(i, true),
+            Act::DesktopTool(tool) => self.desktop_tool(tool),
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
@@ -404,6 +418,37 @@ impl App {
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
+            }
+            Act::GamePage(page) => {
+                self.st.game_page = page;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Benchmark => {
+                self.st.bench.toggle();
+                self.later(Tick::Stats, 0);
+                self.dirty |= topic::VIEW;
+            }
+            Act::GameShot => {
+                let monitor = self.here();
+                self.close(true);
+                let link = self.link.clone();
+                util::thread("game-shot", move || {
+                    std::thread::sleep(Duration::from_millis(350));
+                    link.send(jobs::Msg::GameShot(wins::game_shot(monitor)));
+                });
+            }
+            Act::RecordScreen => {
+                let monitor = self.here();
+                self.close(true);
+                if self.st.game_recording {
+                    wins::game_recording(true);
+                } else {
+                    let link = self.link.clone();
+                    util::thread("game-record", move || {
+                        std::thread::sleep(Duration::from_millis(350));
+                        link.send(jobs::Msg::GameRecorded(wins::game_record(monitor)));
+                    });
+                }
             }
             Act::Url(u) if u == "ms-screenclip:" => self.screenshot(true),
             Act::KnownFolder(id) => {
@@ -723,7 +768,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::DesktopName(_) | Field::Name | Field::Font | Field::Github => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -731,6 +776,7 @@ impl App {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
+            Field::DesktopName(i) => self.rename_desktop(i, &t),
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {

@@ -50,6 +50,7 @@ pub enum What {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Main,
+    Gaming,
     Tray,
     Wifi,
     Bluetooth,
@@ -66,6 +67,8 @@ pub enum Menu {
     File(String),
     Bar,
     System,
+    DesktopTools(usize),
+    WindowTools(isize),
     Symbols(usize, isize),
     Snap(crate::snap::Picker),
     Power,
@@ -116,6 +119,7 @@ pub enum Field {
     /// A file or address with limits.
     Limits,
     Name,
+    DesktopName(usize),
     Font,
     Filter,
     /// The search in what was copied.
@@ -184,6 +188,7 @@ pub enum Act {
     ShowDesktop,
     Desktop(usize),
     RemoveDesktop(usize),
+    DesktopTool(crate::desktops::Tool),
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -223,6 +228,10 @@ pub enum Act {
     Disconnect,
     Output(String),
     Mixer,
+    GameShot,
+    RecordScreen,
+    GamePage(GamePage),
+    Benchmark,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -360,6 +369,20 @@ pub enum Pill {
     Idle,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GameActivity { App, Playing, Running }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GamePage { Controls, Performance, Activity(usize) }
+
+#[derive(PartialEq, Eq)]
+pub struct GameSession {
+    pub hwnd: isize,
+    pub key: String,
+    pub name: String,
+    pub activity: GameActivity,
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -371,11 +394,16 @@ pub struct State {
     pub user: String,
 
     pub apps: Vec<os::apps::App>,
+    pub displays: Vec<os::util::Monitor>,
     pub wins: Vec<os::wins::Win>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
     pub active: isize,
+    pub game_sessions: Vec<GameSession>,
+    pub game_page: GamePage,
+    pub game_recording: bool,
+    pub bench: crate::benchmark::History,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
@@ -476,6 +504,8 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Self::palette(&cfg, look, accent),
+            displays: Vec::new(),
+            desktops: crate::desktops::Desktops::with_count(cfg.general.desktops.len()),
             cfg,
             look,
             accent,
@@ -486,6 +516,10 @@ impl State {
             owner: Default::default(),
             names: Default::default(),
             active: 0,
+            game_sessions: Vec::new(),
+            game_page: GamePage::Controls,
+            game_recording: false,
+            bench: Default::default(),
             attention: Default::default(),
             agents: None,
             tasks: vec![],
@@ -548,7 +582,6 @@ impl State {
             wifi_ask: None,
             switch: vec![],
             task_view: false,
-            desktops: Default::default(),
             monitor: 0,
             main: 0,
             claude_ready: false,
@@ -613,17 +646,21 @@ impl State {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
     }
+    fn on_bar(&self, w: &os::wins::Win, monitor: isize) -> bool {
+        w.monitor == monitor || monitor == self.main && self.displays.iter()
+            .any(|s| s.id == w.monitor && !s.primary && self.cfg.bar.hidden_displays.contains(&s.name))
+    }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {
             return self.tasks.clone();
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && self.on_bar(w, monitor)))
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
         let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
-        let own: Vec<_> = all.iter().copied().filter(|w| w.monitor == monitor).collect();
+        let own: Vec<_> = all.iter().copied().filter(|w| self.on_bar(w, monitor)).collect();
         if own.is_empty() || !self.own_only(monitor) {
             all
         } else {
@@ -722,6 +759,11 @@ mod tests {
         assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
         st.cfg.bar.apps_on = AppsOn::Own;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        st.displays.push(os::util::Monitor { id: 2, name: "B".into(), x: -800, y: 0, w: 800, h: 600, scale: 1.0, primary: false });
+        st.cfg.bar.hidden_displays.push("B".into());
+        assert_eq!(shown(&st, 1), "pin0 a2 b1");
+        assert_eq!(windows(&st, "a", 1), vec![10, 11]);
+        st.cfg.bar.hidden_displays.clear();
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");

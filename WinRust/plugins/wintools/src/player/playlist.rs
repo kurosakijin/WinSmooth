@@ -1,4 +1,5 @@
-use super::state::{EXTS, TICKS, VIDEO};
+use super::state::TICKS;
+use winrust_common::media_formats;
 use std::path::{Path, PathBuf};
 
 /// (start, end, text), times in MFPlay ticks.
@@ -46,11 +47,11 @@ pub fn m3u(text: &str, dir: &Path) -> Vec<PathBuf> {
 
 
 pub(super) fn is_media(p: &Path) -> bool {
-    p.extension().is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    media_formats::media(p)
 }
 
 pub(super) fn is_video(p: &Path) -> bool {
-    p.extension().is_some_and(|e| VIDEO.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    media_formats::matches(p,media_formats::VIDEO)
 }
 
 /// The media files of a folder, sorted.
@@ -97,7 +98,7 @@ pub struct Shown {
     pos: i64,
     len: i64,
     prog: u32,
-    playing: bool,
+    pub(super) playing: bool,
 }
 
 impl Shown {

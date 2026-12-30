@@ -35,7 +35,7 @@ pub(crate) fn duration() -> Row { cycle!("Dismiss notifications after this amoun
 const TOUCH: &str = r"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad";
 const TYPING: &str = r"Software\Microsoft\TabletTip\1.7";
 const GPU: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
-const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+pub(crate) const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
 pub(crate) fn rows(id: usize) -> Vec<Row> {
     match id {
@@ -178,7 +178,8 @@ pub(crate) fn rows(id: usize) -> Vec<Row> {
                 ("File system","broadFileSystemAccess")] {
                 let path = format!(r"{CONSENT}\{key}");
                 let access = sys::string(HKEY_CURRENT_USER, &path, "Value").unwrap_or_else(|| "System default".into());
-                rows.push(Row::Info(title.into(), access));
+                rows.push(Row::Item(title.into(), access, Cmd::Advanced(advanced::Action::Permission(key))));
+
             }
             for (title, key) in [("Camera activity","webcam"), ("Microphone activity","microphone"), ("Location activity","location")] {
                 let activity = recent_access(key);
@@ -399,7 +400,7 @@ mod tests {
     }
 }
 
-fn recent_access(capability: &str) -> Vec<Row> {
+pub(crate) fn recent_access(capability: &str) -> Vec<Row> {
     use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
     let path = format!(r"HKCU\{CONSENT}\{capability}");
     let mut apps = Vec::new();

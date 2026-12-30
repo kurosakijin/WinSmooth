@@ -43,10 +43,16 @@ unsafe fn fits_requested_size(bmp: HBITMAP, t: i32) -> bool {
 pub(super) unsafe fn picture(path: &Path, t: i32, make: Option<(isize, u32)>) -> ThumbFetch {
     unsafe {
         let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+        let fallback=||winrust_common::media_library::art::fallback(path,t).map(ThumbFetch::Image);
         let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else {
-            return ThumbFetch::Transient;
+            return make.and_then(|_|fallback()).unwrap_or(ThumbFetch::Transient);
         };
-        if let Some((main, era)) = make { return make_thumb(&f, t, main, era, path); }
+        if let Some((main, era)) = make {
+            return match make_thumb(&f,t,main,era,path) {
+                miss @ (ThumbFetch::Transient | ThumbFetch::NoThumb)=>fallback().unwrap_or(miss),
+                other=>other,
+            };
+        }
         let Ok(bmp) = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY) else {
             return ThumbFetch::Transient; // cache miss -> caller upgrades to `make = true`
         };
@@ -88,6 +94,7 @@ pub fn image_so_far(path: &Path, size: i32, here: bool, main: isize, era: u32) -
             f.GetImage(size, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY).or_else(|e| {
                 let later = e.code() == STILL_MADE;
                 if later { listen(main, era, path); }
+                else if here && let Some(bmp)=winrust_common::media_library::art::fallback(path,size.cx) {return Ok(bmp);}
                 f.GetImage(size, if here && !later { SIIGBF_RESIZETOFIT } else { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY })
             })
         });

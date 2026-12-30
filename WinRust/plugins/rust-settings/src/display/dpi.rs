@@ -9,10 +9,10 @@ pub(crate) unsafe fn changed(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let dpi = (wp & 0xFFFF) as i32;
         if dpi > 0 {
-            APP.with_borrow_mut(|a| a.dpi = dpi);
+            let (dpi, suggested) = crate::chrome::fit_dpi(hwnd, dpi, (lp != 0).then(|| *(lp as *const RECT)));
+            APP.with_borrow_mut(|a| { a.dpi = dpi; a.pick = None; });
             refresh_fonts();
-            if lp != 0 {
-                let r = *(lp as *const RECT);
+            if let Some(r) = suggested {
                 SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             }
             // The edit fields do not inherit the new font or follow the rescaled layout by themselves.
@@ -23,6 +23,7 @@ pub(crate) unsafe fn changed(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     SendMessageW(ctrl, WM_SETFONT, font as WPARAM, 1);
                 }
             }
+            clamp_scroll(hwnd, 0);
             place_edits(hwnd, dpi);
             frame(hwnd);
             refresh_page(hwnd);

@@ -45,6 +45,9 @@ const DEVICE_GUARD_NS: &str = r"root\Microsoft\Windows\DeviceGuard";
 enum SecView {
     Home,
     Threats,
+    Account,
+    Health,
+    Family,
     Firewall,
     AppBrowser,
     Device,
@@ -54,7 +57,6 @@ enum SecView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CardTarget {
     View(SecView),
-    Uri(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,11 @@ struct DefState {
     pua: Option<u8>,     // 0 off, 1 on, 2 audit
     cfa: Option<u8>,     // 0 off, 1 on, 2 audit
     version: Option<String>,
+    engine: Option<String>,
+    platform: Option<String>,
+    last_quick: Option<String>,
+    last_full: Option<String>,
+    last_update: Option<String>,
     exclusions: Option<Vec<String>>,
 }
 
@@ -96,16 +103,11 @@ struct Threat {
     path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum SecOp {
-    Firewall { profile: u8, on: bool }, // 1 domain, 2 private, 4 public
-    SmartScreen(bool),
-    MemoryIntegrity(bool),
-}
-
 pub(super) fn is_home() -> bool {
     VIEW.get() == SecView::Home
 }
+
+pub(super) fn open_history() { VIEW.set(SecView::History); }
 
 pub(super) fn close_view() {
     VIEW.set(SecView::Home);
@@ -115,7 +117,8 @@ pub(super) fn page_title() -> String {
     title_of(VIEW.get())
 }
 
-const VIEWS: [SecView; 5] = [SecView::Threats, SecView::Firewall, SecView::AppBrowser, SecView::Device, SecView::History];
+const VIEWS: [SecView; 8] = [SecView::Threats, SecView::Account, SecView::Firewall,
+    SecView::AppBrowser, SecView::Device, SecView::Health, SecView::Family, SecView::History];
 
 /// The titles of the sub-pages, for the search.
 pub(super) fn view_titles() -> Vec<String> {
@@ -132,6 +135,9 @@ pub(super) fn open_view(title: &str) {
 fn title_of(view: SecView) -> String {
     match view {
         SecView::Home => t!("Безопасность", "Security at a glance", ar: "الأمان في لمحة", ja: "セキュリティの概要", pt: "Segurança em detalhes", zh: "安全概览", es: "Seguridad de un vistazo", de: "Sicherheit auf einen Blick", fr: "Sécurité en un coup d’œil", tr: "Bir bakışta güvenlik", tw: "安全性概覽", ko: "한눈에 보는 보안", uk: "Огляд безпеки", pl: "Zabezpieczenia w skrócie").into(),
+        SecView::Account => t!("Защита учётных записей", "Account protection", ar: "حماية الحساب", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호", uk: "Захист облікових записів", pl: "Ochrona konta").into(),
+        SecView::Health => t!("Производительность и работоспособность", "Device performance & health", ar: "أداء الجهاز وصحته", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태", uk: "Продуктивність і працездатність", pl: "Wydajność i kondycja urządzenia").into(),
+        SecView::Family => t!("Параметры семьи", "Family options", ar: "خيارات العائلة", ja: "ファミリーのオプション", pt: "Opções da família", zh: "家庭选项", es: "Opciones de familia", de: "Familienoptionen", fr: "Options de famille", tr: "Aile seçenekleri", tw: "家庭選項", ko: "가족 옵션", uk: "Параметри сім'ї", pl: "Opcje rodzinne").into(),
         SecView::Threats => t!("Защита от вирусов и угроз", "Virus & threat protection", ar: "الحماية من الفيروسات والمخاطر", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지", uk: "Захист від вірусів і загроз", pl: "Ochrona przed wirusami i zagrożeniami").into(),
         SecView::Firewall => t!("Брандмауэр и защита сети", "Firewall & network protection", ar: "جدار الحماية وحماية الشبكة", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호", uk: "Брандмауер і захист мережі", pl: "Zapora i ochrona sieci").into(),
         SecView::AppBrowser => t!("Управление приложениями и браузером", "App & browser control", ar: "التحكم في التطبيقات والمستعرض", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤", uk: "Керування програмами та браузером", pl: "Kontrola aplikacji i przeglądarki").into(),
@@ -159,10 +165,10 @@ mod title_fit;
 mod wmi;
 
 pub(super) use cards::{all_good, card_at, card_count, card_rect, click_card, home_max_scroll, stale};
-pub(super) use defender::{defender, open_uri, toggle};
-pub(super) use ops::run_cli;
+pub(super) use defender::{defender, open_uri};
+pub(super) use ops::run_admin;
 pub(super) use paint::{paint_home, subtitle};
-pub(super) use rows::{on_label, rows};
+pub(super) use rows::rows;
 pub(super) use status::{edge_smartscreen_on, pua_on};
 
 #[cfg(test)]
@@ -182,30 +188,19 @@ mod tests {
     }
 
     #[test]
-    fn parse_op_accepts_only_allowlisted_ops_and_ranges() {
-        let s = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(parse_op(&s(&["fw", "1", "1"])), Some(SecOp::Firewall { profile: 1, on: true }));
-        assert_eq!(parse_op(&s(&["fw", "2", "0"])), Some(SecOp::Firewall { profile: 2, on: false }));
-        assert_eq!(parse_op(&s(&["fw", "4", "1"])), Some(SecOp::Firewall { profile: 4, on: true }));
-        assert_eq!(parse_op(&s(&["fw", "3", "1"])), None);
-        assert_eq!(parse_op(&s(&["smartscreen", "0"])), Some(SecOp::SmartScreen(false)));
-        assert_eq!(parse_op(&s(&["hvci", "1"])), Some(SecOp::MemoryIntegrity(true)));
-        assert_eq!(parse_op(&s(&["mp-bool", "realtime", "1"])), None);
-        assert_eq!(parse_op(&s(&["mp-u8", "pua", "2"])), None);
-        assert_eq!(parse_op(&s(&["excl-add", r"C:\Dev Folder"])), None);
-        assert_eq!(parse_op(&s(&["excl-rm", r"C:\Dev Folder"])), None);
+    fn defender_routes_use_the_native_dashboard() {
+        for route in ["rustdefender","rust-defender","windowsdefender","ms-settings:windowsdefender"] {
+            assert_eq!(crate::page_for(route),crate::SECURITY_PAGE);
+        }
     }
 
     #[test]
-    fn sec_op_round_trips_through_cli_args() {
-        for op in [
-            SecOp::Firewall { profile: 2, on: true },
-            SecOp::SmartScreen(false),
-            SecOp::MemoryIntegrity(true),
-        ] {
-            let encoded = encode_op(&op);
-            assert_eq!(encoded[0], "--sec");
-            assert_eq!(parse_op(&encoded[1..]), Some(op));
+    fn every_protection_card_opens_a_native_view() {
+        let list=cards();
+        assert_eq!(list.len(),VIEWS.len());
+        for (card,view) in list.iter().zip(VIEWS) {
+            assert_eq!(card.target,CardTarget::View(view));
+            assert_eq!(card.title,title_of(view));
         }
     }
 
@@ -222,6 +217,7 @@ mod tests {
         assert!(is_defender_uri("windowsdefender://"));
         assert!(!is_defender_uri("https://example.com"));
         assert!(!is_defender_uri("cmd.exe"));
+        assert!(!is_defender_uri("windowsdefender://unknown/?cmd=x"));
     }
 
     #[test]

@@ -174,6 +174,24 @@ fn start(what: &str, done: impl FnOnce() + Send + 'static, job: impl FnOnce() ->
 }
 
 /// Looks for updates.
+pub fn cached(done: impl FnOnce() + Send + 'static) {
+    static PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if state().found.is_some() || PENDING.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
+    std::thread::spawn(move || {
+        let cached = session().and_then(|s| unsafe {
+            let searcher = s.CreateUpdateSearcher()?;
+            searcher.SetOnline(windows::Win32::Foundation::VARIANT_FALSE)?;
+            searcher.Search(&BSTR::from("IsInstalled=0 and IsHidden=0"))?.Updates()
+        });
+        if let Ok(updates) = cached {
+            let found = list(&updates);
+            with(|s| if s.found.is_none() && s.busy.is_none() && s.note.is_empty() { s.found = Some(found); });
+            done();
+        }
+        PENDING.store(false, std::sync::atomic::Ordering::Relaxed);
+    });
+}
+
 pub fn check(done: impl FnOnce() + Send + 'static) {
     start(t!("Поиск обновлений…", "Checking for updates…", ar: "جارٍ التحقق من وجود تحديثات…", ja: "更新プログラムを確認しています…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Suche nach Updates …", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", uk: "Пошук оновлень…", pl: "Sprawdzanie aktualizacji…"), done, || match session().and_then(|s| search(&s)) {
         Ok(c) => {

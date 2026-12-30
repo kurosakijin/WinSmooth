@@ -2,7 +2,19 @@
 
 pub(crate) type Rt = (i32, i32, i32, i32); // left, top, right, bottom
 
-pub(crate) const FPS: i64 = 30;
+#[derive(Clone, Copy)]
+pub(crate) struct Encoding {
+    pub(crate) fps: i64,
+    pub(crate) height: i32,
+    pub(crate) kbps: u32,
+    pub(crate) hevc: bool,
+}
+
+pub(crate) static ENCODING: std::sync::OnceLock<Encoding> = std::sync::OnceLock::new();
+
+pub(super) fn fps() -> i64 { ENCODING.get().map_or(30, |e| e.fps) }
+
+pub(super) fn hevc() -> bool { ENCODING.get().is_some_and(|e| e.hevc) }
 pub(super) const HZ: i64 = 48_000; // sound: 16-bit stereo at this rate
 /// Smaller pictures are refused by some graphics cards' encoders.
 const MIN_SIDE: i32 = 160;
@@ -23,14 +35,29 @@ pub(crate) fn grow(r: Rt, bounds: Rt) -> Rt {
 
 /// The video's size for a region: even sides (H.264 wants them), scaled down when it is over the encoder's limit.
 pub(super) fn video_size(w: i32, h: i32) -> (i32, i32) {
-    let k = (MAX_W as f64 / w as f64).min(MAX_H as f64 / h as f64).min(1.0);
+    let (mw, mh) = ENCODING.get().map_or((MAX_W, MAX_H), |e| bounds(w, h, e.height));
+    scaled(w, h, mw, mh)
+}
+
+fn bounds(w: i32, h: i32, height: i32) -> (i32,i32) {
+    let short = height.clamp(144,1080);
+    let long = short * 16 / 9;
+    if w < h { (short,long) } else { (long,short) }
+}
+
+fn scaled(w: i32, h: i32, mw: i32, mh: i32) -> (i32, i32) {
+    let k = (mw as f64 / w as f64).min(mh as f64 / h as f64).min(1.0);
     let even = |v: i32| ((v as f64 * k) as i32 & !1).max(2);
     (even(w), even(h))
 }
 
 /// Bits per second for a picture of this size: sharp text without huge files.
 pub(super) fn bitrate(w: i32, h: i32) -> u32 {
-    (w as i64 * h as i64 * FPS / 10).clamp(2_000_000, 25_000_000) as u32
+    if let Some(e) = ENCODING.get() {
+        if e.kbps > 0 { return e.kbps.clamp(250,10_000) * 1000; }
+        return (w as i64 * h as i64 * fps() / 10).clamp(500_000, 10_000_000) as u32;
+    }
+    (w as i64 * h as i64 * fps() / 10).clamp(2_000_000, 25_000_000) as u32
 }
 
 const GAP: i64 = 30_000_000; // 3 s
@@ -112,6 +139,15 @@ mod tests {
         assert_eq!(grow((100, 100, 120, 400), MON), (30, 100, 190, 400));
         assert_eq!(grow((0, 1070, 20, 1080), MON), (0, 920, 160, 1080));
         assert_eq!(grow((-1900, 10, -1890, 20), (-1920, 0, 0, 1080)), (-1920, 0, -1760, 160));
+    }
+
+    #[test]
+    fn profile_caps_are_even_and_never_stretch() {
+        for (w,h,height,expected) in [(3840,2160,2160,(1920,1080)),(3840,2160,720,(1280,720)),
+            (1080,1920,720,(720,1280)),(2560,1080,1080,(1920,810)),(641,481,720,(640,480))] {
+            let (mw,mh) = bounds(w,h,height);
+            assert_eq!(scaled(w,h,mw,mh),expected);
+        }
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod menu;
 mod print;
 mod render;
 mod slides;
+mod studio;
 mod wndproc;
 use std::{
     cell::RefCell,
@@ -79,13 +80,12 @@ pub(crate) fn is_pic(p: &Path) -> bool {
 pub(crate) fn open(hwnd: HWND, path: &Path) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
-    let Some(dir) = (if folder { Some(path.as_path()) } else { path.parent() }) else { return };
+    if path.is_dir(){studio::gallery(hwnd,Some(path.clone()));return;}
+    winrust_common::media_library::hide();
+    let Some(dir) = path.parent() else { return };
     let mut files = album::pictures(dir);
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
-        if !folder {
-            files.insert(0, path.to_path_buf());
-        }
+        files.insert(0, path.to_path_buf());
         0
     });
     APP.with_borrow_mut(|a| {
@@ -98,6 +98,7 @@ pub(crate) fn open(hwnd: HWND, path: &Path) {
 }
 
 pub(crate) fn load(hwnd: HWND) {
+    studio::changed();
     render::cancel_hq(hwnd);
     let found = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
@@ -149,7 +150,9 @@ pub(crate) fn zoom_at(a: &mut App, p: (f64, f64), z2: f64, cw: f64, ch: f64) {
 pub(crate) fn zoom_by(hwnd: HWND, p: (f64, f64), k: f64) {
     let mut rc: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(hwnd, &mut rc) };
-    let (cw, ch) = (rc.right as f64, rc.bottom as f64);
+    let (top,height)=studio::bounds(hwnd,rc.bottom);
+    let (cw,ch)=(rc.right as f64,height as f64);
+    let p=(p.0,p.1-top as f64);
     render::cancel_hq(hwnd);
     APP.with_borrow_mut(|a| {
         a.immediate_hq = false;
@@ -195,18 +198,9 @@ pub(crate) fn kept(off: f64, size: f64, area: f64) -> f64 {
 
 /// File, place in the folder, size and the zoom it is shown at.
 pub(crate) fn title(hwnd: HWND) {
-    let mut rc: RECT = unsafe { std::mem::zeroed() };
-    unsafe { GetClientRect(hwnd, &mut rc) };
+    if winrust_common::media_library::visible(){return;}
     let update = APP.with_borrow_mut(|a| {
-        let t = match (a.files.get(a.idx), &a.img) {
-            (Some(p), img) => {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
-                let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"))
-            }
-            _ => winrust_common::t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото", pl: "Przeglądarka zdjęć").into(),
-        };
+        let t=a.files.get(a.idx).and_then(|p|p.file_name()).map(|f|format!("{} — Photos",f.to_string_lossy())).unwrap_or_else(||winrust_common::t!("Просмотр фото","Photos").into());
         if t == a.last_title {
             None
         } else {
@@ -236,6 +230,8 @@ fn main() {
         ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "photoview"));
         if let Some(p) = std::env::args_os().nth(1) {
             open(hwnd, Path::new(&p));
+        } else {
+            studio::gallery(hwnd,None);
         }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {

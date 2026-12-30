@@ -139,6 +139,7 @@ pub(super) fn delete_current(h: HWND) {
     }
     let cur = CURRENT.get();
     // Release MFPlay before moving the file so Windows does not reject the delete with a sharing violation.
+    super::engine::stop();
     if let Some(old) = PLAYER.take() {
         let _ = unsafe { old.Shutdown() };
     }

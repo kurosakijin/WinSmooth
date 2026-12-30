@@ -1,6 +1,6 @@
 use super::*;
 use std::result::Result::Ok;
-use super::label::{draw_crisp_marquee, ensure_label, label_height, request_render, surface_extent};
+use super::label::{draw_crisp_marquee, colored_label, label_height, request_render, surface_extent};
 use super::edit_box::draw_edit_text;
 use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
 use std::{mem::size_of, ptr};
@@ -238,7 +238,8 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     }
                     if it.clip == crate::clipcue::COPY { draw_rounded_rect(g, it.tile, rad, 0, Some((argb(150, accent), 1.0))); } // copied: a thin accent outline
                     if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, super::font::label_font_px_for_dpi(it.m.dpi), label_lines(it.sel), it.m.dpi) {
+                        let black = crate::wall::contrast::black_text(it.cx, it.lbl_top, it.max_lbl_w, (it.tile.bottom - it.lbl_top).max(1));
+                        if let Some((lbl, lw, lh, _, pad)) = colored_label(&it.name, it.max_lbl_w, super::font::label_font_px_for_dpi(it.m.dpi), label_lines(it.sel), it.m.dpi, black) {
                             GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                         }
                     }

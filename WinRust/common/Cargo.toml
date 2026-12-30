@@ -5,6 +5,8 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+image = { version = "0.25", optional = true, default-features = false, features = ["jpeg","png","bmp","webp"] }
+lofty = { version = "0.22", optional = true, default-features = false }
 miniz_oxide = "0.9"
 quick-xml = "0.41"
 serde_json = "1"
@@ -16,6 +18,7 @@ windows-core = { version = "0.62", optional = true }
 windows = { version = "0.62", optional = true, features = ["Win32_Devices_FunctionDiscovery", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 
 [features]
+media-library = ["dep:image", "dep:lofty", "dep:windows", "windows/Win32_Graphics_Gdi"]
 audio = ["dep:windows", "dep:windows-core", "windows/Win32_Media_KernelStreaming", "windows-sys/Win32_Devices_Bluetooth"]
 radios = ["dep:windows", "dep:windows-core", "windows/Devices_Radios", "windows/Foundation_Collections"]
 apps = ["dep:windows", "dep:windows-core", "windows/Win32_Storage_FileSystem", "windows-sys/Win32_Storage_Packaging_Appx"]

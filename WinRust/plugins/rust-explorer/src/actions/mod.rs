@@ -9,7 +9,6 @@ pub(super) fn tool(name: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// Same list as photoview's EXTS.
 /// Windows' "single-click to open an item" folder option (#139): a click opens, a click on empty space goes up.
 pub(super) fn single_click() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
@@ -18,7 +17,28 @@ pub(super) fn single_click() -> bool {
 }
 
 pub(super) fn is_pic(p: &std::path::Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
+    winrust_common::media_formats::matches(p, &winrust_common::assoc::PV_EXTS)
+}
+
+pub(crate) fn media_tool(p: &Path) -> Option<&'static str> {
+    use winrust_common::media_formats::{matches, media};
+    if is_pic(p) { Some("photoview") }
+    else if media(p) || matches(p, &["m3u", "m3u8"]) { Some("wintools") }
+    else { None }
+}
+
+pub(super) fn open_media(p: &Path) -> bool {
+    let Some(name) = media_tool(p) else { return false };
+    if winrust_common::media_formats::matches(p,&["ts","mod"]) {
+        use std::io::Read;
+        let mut header=[0u8;1024];
+        let Ok(n)=std::fs::File::open(p).and_then(|mut f|f.read(&mut header)) else {return false};
+        if !header[..n].contains(&0) && std::str::from_utf8(&header[..n]).is_ok() {return false;}
+    }
+    let Some(exe) = tool(name) else { return false };
+    let mut cmd = std::process::Command::new(exe);
+    if name == "wintools" { cmd.arg("player"); }
+    cmd.arg(p).spawn().is_ok()
 }
 
 pub(super) fn properties(path: &PathBuf) {
@@ -165,7 +185,29 @@ pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
 pub(super) fn warn(h: HWND, text: &str) {
-    unsafe { MessageBoxW(h, w(text).as_ptr(), w("Rust Explorer").as_ptr(), MB_ICONWARNING) };
+    use winrust_common::dialog::*;
+    let (path, body) = text.split_once(": ").filter(|(p,_)| Path::new(p).is_absolute()).unwrap_or(("", text));
+    let path = Path::new(path);
+    let item = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    let heading = item.unwrap_or_else(|| t!("Не удалось завершить операцию", "Couldn’t complete this action").into());
+    ask(h, &DialogSpec {
+        title: "Rust Explorer".into(), brand: "Rust Explorer".into(), heading, body: body.into(),
+        bullets: path.parent().map(|dir| dir.display().to_string()).into_iter().collect(),
+        icon: "\u{E7BA}", icon_tone: Tone::Warn, layout: ButtonLayout::Row, default_id: BTN_PRIMARY,
+        buttons: vec![DialogButton::new(BTN_PRIMARY, "OK", Some(Tone::Accent))],
+    });
+}
+
+#[test]
+fn default_media_routes_cover_the_viewers() {
+    use winrust_common::{assoc::PV_EXTS, media_formats::{VIDEO, AUDIO}};
+    for (types, name) in [(&PV_EXTS[..], "photoview"), (VIDEO, "wintools"), (AUDIO, "wintools"), (&["m3u","m3u8"][..], "wintools")] {
+        for ext in types {
+            let file = format!("A file.{}", ext.to_ascii_uppercase());
+            assert_eq!(media_tool(Path::new(&file)), Some(name));
+        }
+    }
+    assert_eq!(media_tool(Path::new("video.mp4.exe")), None);
 }
 
 /// What to say when `path` did not open; `why`: Windows' own words, if there are any.
@@ -209,7 +251,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
-    let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
+    let zip = (!is_dir && crate::zipx::browsable(&p) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
@@ -217,10 +259,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
-        winrust_common::files::add_to_recent(&p);
-        let _ = std::process::Command::new(exe).arg(&p).spawn();
-    }
+    else if open_media(&p) { winrust_common::files::add_to_recent(&p); }
     else {
         if !is_dir && p.is_file() {
             winrust_common::files::add_to_recent(&p);

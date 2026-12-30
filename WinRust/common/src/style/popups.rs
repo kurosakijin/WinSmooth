@@ -104,7 +104,7 @@ unsafe fn attribute(h: HWND, key: u32, value: u32) {
 
 unsafe fn frame(h: HWND, menu: bool) {
     let look = appearance();
-    attribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, 1);
+    attribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, u32::from(menu || look.contrast || !crate::motion::enabled()));
     attribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, u32::from(!look.light && !look.contrast));
     if !menu && !look.contrast {
         let p = look.palette();
@@ -124,6 +124,17 @@ unsafe extern "system" fn before_window(code: i32, wp: WPARAM, lp: LPARAM) -> LR
                 frame(m.hwnd, menu);
                 SetWindowSubclass(m.hwnd, Some(popup), 1, usize::from(menu));
             }
+        } else if m.message == WM_NCACTIVATE && m.wParam!=0 && crate::motion::enabled() && !appearance().contrast {
+            let flags=GetWindowLongW(m.hwnd,GWL_STYLE) as u32;
+            if flags & (WS_CHILD | WS_CAPTION) == WS_CAPTION && GetWindowLongW(m.hwnd,GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW | WS_EX_LAYERED)==0 {
+                let mut border=0u32;
+                if DwmGetWindowAttribute(m.hwnd,DWMWA_BORDER_COLOR as u32,(&mut border as *mut u32).cast(),4)>=0 && border==u32::MAX {
+                    let now=windows_sys::Win32::System::SystemInformation::GetTickCount64() as usize;
+                    if SetWindowSubclass(m.hwnd,Some(focus_border),0x57F3,now)!=0 {
+                        crate::frames::next(m.hwnd,0x57F3);
+                    }
+                }
+            }
         } else if m.message == super::msg() {
             refresh();
         } else if matches!(m.message, WM_DWMCOLORIZATIONCOLORCHANGED | WM_SYSCOLORCHANGE | WM_THEMECHANGED)
@@ -134,6 +145,24 @@ unsafe extern "system" fn before_window(code: i32, wp: WPARAM, lp: LPARAM) -> LR
         }
     }
     CallNextHookEx(null_mut(), code, wp, lp)
+}
+
+unsafe extern "system" fn focus_border(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, start:usize) -> LRESULT {
+    let tick=msg==WM_TIMER && wp==id;
+    if tick || msg==WM_NCDESTROY || (msg==WM_NCACTIVATE && wp==0) {
+        let age=(windows_sys::Win32::System::SystemInformation::GetTickCount64() as usize).wrapping_sub(start);
+        if tick && age<180 && crate::motion::enabled() && !appearance().contrast && IsWindowVisible(h)!=0 {
+            let p=appearance().palette();
+            let t=1.0-age as f32/180.0;
+            attribute(h,DWMWA_BORDER_COLOR as u32,mix(p.line,p.accent,0.58*t*t));
+            crate::frames::next(h,id);
+        } else {
+            attribute(h,DWMWA_BORDER_COLOR as u32,u32::MAX);
+            RemoveWindowSubclass(h,Some(focus_border),id);
+        }
+        if tick {return 0;}
+    }
+    DefSubclassProc(h,msg,wp,lp)
 }
 
 unsafe extern "system" fn restyle(h: HWND, _: LPARAM) -> i32 {

@@ -6,6 +6,7 @@ use std::{fs, path::{Path, PathBuf}};
 pub struct Made(Vec<PathBuf>);
 
 impl Made {
+    pub(crate) fn created_file(&mut self, p: PathBuf) { self.0.push(p); }
     /// Call before creating `path`: notes it and every missing folder above it.
     pub fn add(&mut self, path: &Path) {
         let mut missing: Vec<PathBuf> = path.ancestors().take_while(|p| !p.as_os_str().is_empty() && !p.exists()).map(Into::into).collect();

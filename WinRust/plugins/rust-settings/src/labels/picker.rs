@@ -7,7 +7,7 @@ use crate::*;
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Preference(p) = op { return p.listed(); }
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset)
+    matches!(op, Op::Advanced(_) | Op::Recording(_) | Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -15,6 +15,8 @@ pub(crate) fn listed(op: Op) -> bool {
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     if let Op::Preference(p) = op { return p.choices(); }
     let list = match op {
+        Op::Advanced(id) => id.choices(),
+        Op::Recording(id) => recording::choices(id),
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Look(id) => look::choices(id),
         Op::Appearance(setting) => return setting.choices(),
@@ -25,7 +27,9 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::Res => {
             let (modes, c) = (display::modes(), display::current()?);
             let r = display::resolutions(&modes);
-            (r.iter().map(|(w, h)| format!("{w} x {h}")).collect(), r.iter().position(|&x| x == (c.w, c.h)))
+            let native = display::preferred();
+            (r.iter().map(|&(w,h)| if Some((w,h)) == native { format!("{w} × {h} (Recommended)") }
+                else { format!("{w} × {h}") }).collect(), r.iter().position(|&x| x == (c.w, c.h)))
         }
         Op::Hz => {
             let (modes, c) = (display::modes(), display::current()?);
@@ -65,6 +69,16 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
 pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
     if let Op::Preference(p) = op { return p.apply(Some(i)); }
     if let Op::Appearance(setting) = op { return setting.apply(Some(i)); }
+    if let Op::Advanced(id) = op {
+        advanced::apply(id,i);
+        unsafe { refresh_page(hwnd) };
+        return;
+    }
+    if let Op::Recording(id) = op {
+        if !recording::apply(id, i) { note("Could not save capture settings.".into()); }
+        unsafe { refresh_page(hwnd) };
+        return;
+    }
     let confirm = || unsafe {
         APP.with_borrow_mut(|a| a.pending = CONFIRM_SECS);
         SetTimer(hwnd, 1, 1000, None);

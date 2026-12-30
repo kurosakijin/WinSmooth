@@ -4,6 +4,7 @@ use std::{collections::{BTreeMap, HashSet}, fs, io, path::Path};
 
 /// Unpacked size of `names` and of what is in them; 0 when the archive cannot be read.
 pub fn size_of(archive: &Path, names: &[String]) -> u64 {
+    if crate::jobs::browse::supported(archive) { return crate::jobs::browse::size(archive, names).unwrap_or(0); }
     let mut total = 0;
     let _ = fs::File::open(archive).and_then(|mut f| chosen(&mut f, Some(names), |_, e| total += e.usize));
     total

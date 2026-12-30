@@ -4,6 +4,8 @@ use super::owned;
 
 mod apps;
 mod wintools;
+mod media_runtime;
+pub(crate) use media_runtime::ensure_player_runtime;
 
 pub(crate) use apps::*;
 pub(crate) use wintools::{

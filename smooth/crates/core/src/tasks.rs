@@ -1,5 +1,21 @@
 //! Which app buttons the bar shows, and matching windows to apps.
 
+pub const CS2:&str="steam://rungameid/730";
+
+pub fn cs2_identity(exe:&str, id:&str)->bool {
+    let id=id.trim_end_matches('/');
+    [CS2,"steam://run/730","steam.app.730","valve.cs2"].iter().any(|s|id.eq_ignore_ascii_case(s))
+        || exe.rsplit(['\\','/']).next().is_some_and(|s|s.eq_ignore_ascii_case("cs2.exe"))
+}
+
+#[test]
+fn cs2_aliases_do_not_match_other_games(){
+    assert!(cs2_identity(r"D:\Steam\Game\bin\win64\CS2.exe",""));
+    assert!(cs2_identity("","Steam.App.730"));
+    assert!(!cs2_identity("steam.exe","steam://rungameid/7301"));
+    assert!(!cs2_identity("notcs2.exe",""));
+}
+
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
 

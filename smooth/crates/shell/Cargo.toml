@@ -18,7 +18,7 @@ smooth-compose.workspace = true
 smooth-platform.workspace = true
 winrust-common = { path = "../../../WinRust/common" }
 serde_json.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = ["Win32_System_Performance"] }
 windows-core.workspace = true
 windows-numerics.workspace = true
 

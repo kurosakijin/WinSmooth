@@ -23,6 +23,7 @@ mod uia;
 mod update;
 mod views;
 mod win;
+mod benchmark;
 
 use smooth_platform::{taskbar, util};
 use std::time::{Duration, Instant};
@@ -64,6 +65,8 @@ fn main() {
         "--privacy" => { win::call(win::Call::Privacy); }
         "--keys" => { win::call(win::Call::Keys); }
         "--bar" => { win::call(win::Call::Bar); }
+        "--game-session" => { win::call(win::Call::GameSession); }
+        "--gaming" => { win::call(win::Call::GameOverlay); }
         "--control-panel" => {
             if win::call(win::Call::ControlPanel).is_none() {
                 smooth_platform::util::companion(r"rust-settings\rust-settings.exe", "--control-panel");

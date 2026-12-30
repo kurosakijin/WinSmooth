@@ -50,6 +50,7 @@ pub(crate) fn discard_stale() {
 pub(crate) fn clear_inbox() { drain_clear_inbox(); WARM_QUEUE.with_borrow_mut(VecDeque::clear); WARM_PENDING.store(false, Ordering::Release); }
 
 pub(crate) fn clear_caches() {
+    winrust_common::media_library::thumb::clear();
     bump_cache_gen();
     WARM.with_borrow_mut(WarmThumbCache::clear);
     WARM_QUEUE.with_borrow_mut(VecDeque::clear);

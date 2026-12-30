@@ -74,13 +74,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             winrust_common::icons::apply(hwnd, 1);
             return 0;
         }
-        if let Some(r) = slides::message(hwnd, msg, wp).or_else(|| buttons::message(hwnd, msg, wp, lp)).or_else(|| anim::message(hwnd, msg, lp)) {
+        if let Some(r)=crate::studio::message(hwnd,msg,wp,lp){return r;}
+        if let Some(r) = slides::message(hwnd, msg, wp).or_else(|| if full::on(){buttons::message(hwnd, msg, wp, lp)}else{None}).or_else(|| anim::message(hwnd, msg, lp)) {
             return r;
         }
         let client = || {
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut rc);
-            (rc.right as f64, rc.bottom as f64)
+            (rc.right as f64, crate::studio::bounds(hwnd,rc.bottom).1 as f64)
         };
         match msg {
             WM_CREATE => {
@@ -216,10 +217,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_LBUTTONDBLCLK => {
                 cancel_hq(hwnd);
                 let (cw, ch) = client();
+                let top=crate::studio::bounds(hwnd, ch as i32).0;
                 APP.with_borrow_mut(|a| {
                     a.immediate_hq = a.zoom.is_some();
                     if a.zoom.is_none() {
-                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64), 1.0, cw, ch);
+                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64-top as f64), 1.0, cw, ch);
                     } else {
                         (a.zoom, a.off) = (None, (0.0, 0.0));
                     }

@@ -89,8 +89,6 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
             (a.hover, a.keyed) = (Some(i), Some(i));
             let part = a.home.then(|| overview::parts(rc.right, a.dpi, a.scroll * a.dpi / 96, a.hub).get(i).copied()).flatten();
             let dial = match (part, a.pages.get(a.page).and_then(|p| p.rows.get(i))) {
-                (Some((overview::Part::Bright, _)), _) => Some(Dial::Bright),
-                (Some((overview::Part::Vol, _)), _) => Some(Dial::Sound(audio::Src::Out)),
                 (None, Some(Row::Slider(_, d, ..))) => Some(*d),
                 _ => None,
             };

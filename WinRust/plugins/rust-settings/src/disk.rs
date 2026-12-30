@@ -82,6 +82,10 @@ fn query(h: HANDLE, id: STORAGE_PROPERTY_ID, cap: usize) -> Option<Vec<u8>> {
     })
 }
 
+pub(crate) fn external(letter: char) -> bool {
+    read_raw(letter).and_then(|v| v.0).and_then(|v| parse_device(&v)).is_some_and(|(_,bus)| bus == BUS_USB)
+}
+
 type Raw = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// The device, seek-penalty and trim descriptors of the disk behind `letter` (TRIM only asked when the seek penalty

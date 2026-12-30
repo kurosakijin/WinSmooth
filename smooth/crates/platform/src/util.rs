@@ -247,6 +247,14 @@ pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
+    if args.is_empty() && !admin && (target.contains('!') || target.contains(":\\")) && rust_shell() {
+        if let Some(opened) = crate::viewers::open(target) { return opened; }
+        let path = std::path::Path::new(target);
+        if path.is_absolute() && !target.contains('"')
+            && !matches!(path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+                "exe" | "lnk" | "bat" | "com" | "cmd" | "msi" | "url")
+            && path.is_file() && files(&format!("--open-item \"{target}\"")) { return true; }
+    }
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {
         let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);

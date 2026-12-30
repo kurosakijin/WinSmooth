@@ -183,7 +183,7 @@ pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
                 // Ctrl+Shift+letter or Tab is a shortcut of its own; a digit or a sign needs Shift in some layouts
                 let shift = ctrl && GetKeyState(VK_SHIFT as i32) < 0 && (m.wParam == VK_TAB as usize || (0x41..=0x5A).contains(&m.wParam));
                 let key = m.wParam | if shift { SHIFT as usize } else { 0 };
-                if let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == key) {
+                if (ctrl || !winrust_common::media_library::visible()) && let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == key) {
                     send(main, WM_COMMAND, k.2, 0);
                     continue;
                 }

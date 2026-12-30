@@ -50,6 +50,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
         };
         match cmd {
+            Cmd::Advanced(action) => advanced::run(action),
             Cmd::OpenFocus | Cmd::OpenDisk | Cmd::OpenSmooth => {
                 let ok = match cmd {
                     Cmd::OpenDisk => {
@@ -282,7 +283,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(tf!("Не удалось открыть {}", "Could not open {}", ar: "تعذّر فتح {}", ja: "{} を開けませんでした", pt: "Não foi possível abrir {}", zh: "无法打开 {}", es: "No se pudo abrir {}", de: "{} konnte nicht geöffnet werden", fr: "Impossible d’ouvrir {}", tr: "{} açılamadı", tw: "無法開啟 {}", ko: "{}을(를) 열 수 없습니다", uk: "Не вдалося відкрити {}", pl: "Nie udało się otworzyć {}", applet));
                         }
                     }
-                    Cmd::Program(..) | Cmd::BtDevice(_) | Cmd::RemoveVideo(_) | Cmd::OpenFocus | Cmd::OpenDisk | Cmd::OpenSmooth => {}
+                    Cmd::Advanced(_) | Cmd::Program(..) | Cmd::BtDevice(_) | Cmd::RemoveVideo(_) | Cmd::OpenFocus | Cmd::OpenDisk | Cmd::OpenSmooth => {}
                 }
             }
         }

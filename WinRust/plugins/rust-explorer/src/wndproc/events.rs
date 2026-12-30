@@ -132,7 +132,7 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
             return 0;
         } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
             go(h, HOME.into());
-        } else {
+        } else if !crate::workspace::remote::address(h,text) {
             open_path(h, typed_path(text, &cur_dir()));
         }
     }

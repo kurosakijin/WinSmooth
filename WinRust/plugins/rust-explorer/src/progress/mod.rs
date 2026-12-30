@@ -269,6 +269,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
                 Action::Cancel if SNAP.with_borrow(|s| s.as_ref().is_some_and(|s| s.done)) => { DestroyWindow(hw); return 0; }
                 Action::Cancel => jobs::cancel(),
                 Action::Pause => { jobs::toggle_pause(); }
+                Action::Options => crate::workspace::transfer_options(hw),
                 Action::Details => {
                     DETAILED.set(!DETAILED.get());
                     panel::resize(hw,false);

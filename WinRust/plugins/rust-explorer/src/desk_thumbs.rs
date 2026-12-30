@@ -110,10 +110,11 @@ fn loader() -> &'static Sender<Job> {
 /// The picture of `path`, at most `px` on a side, centered on a transparent `px` x `px` canvas; on a loader thread.
 unsafe fn thumbnail(path: &Path, px: i32) -> Option<Box<[u32]>> {
     let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
-    let item = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(w(&norm.to_string_lossy()).as_ptr()), None).ok()?;
+    let item = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(w(&norm.to_string_lossy()).as_ptr()), None).ok();
     // A folder preview may be classified as a composite icon by the shell.
     let flags = if path.is_dir() { SIIGBF_RESIZETOFIT } else { SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY };
-    let bmp = item.GetImage(SIZE { cx: px, cy: px }, flags).ok()?;
+    let bmp = item.and_then(|item| item.GetImage(SIZE { cx: px, cy: px }, flags).ok())
+        .or_else(||winrust_common::media_library::art::fallback(path,px))?;
     let out = pad_pixels(bmp.0, px);
     DeleteObject(bmp.0 as HGDIOBJ);
     out

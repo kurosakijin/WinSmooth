@@ -202,6 +202,7 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    game_screen: Option<isize>,
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
@@ -315,6 +316,7 @@ impl App {
             reached: vec![],
             revealed: None,
             game: false,
+            game_screen: None,
             visible: true,
             listening: None,
             used: (String::new(), util::now()),
@@ -348,6 +350,7 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        a.apply_desktop_picture();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -500,13 +503,14 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        let bar = self.visible && self.screens.iter().any(|s| s.side == Side::Here && self.game_screen != Some(s.m.id));
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = self.st.bench.running || self.panel() == Some(&What::Quick(Quick::Gaming))
+            || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -574,9 +578,10 @@ impl App {
                     Some(What::Widget(i)) => Some(*i),
                     _ => None,
                 };
-                let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+                let bar = self.visible && self.screens.iter().any(|s| s.side == Side::Here && self.game_screen != Some(s.m.id));
                 let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
                 let ask = StatsAsk {
+                    gaming: self.st.bench.running || self.panel() == Some(&What::Quick(Quick::Gaming)),
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
                     top: match widget {
@@ -841,6 +846,8 @@ impl App {
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Call(Call::GameOverlay) => self.game_overlay(),
+            Ev::Call(Call::GameSession) => { self.windows(); self.look_around(); }
             Ev::Call(Call::ControlPanel) => self.system_settings(),
             Ev::Call(Call::Privacy) => self.open(What::Settings(Page::Privacy), None, None),
             Ev::Call(Call::Keys) => self.open(What::Settings(Page::Keys), None, None),
@@ -952,6 +959,19 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::RecordingFailed => self.say("Record screen", "Video mode did not open. Check Snipping Tool and try again."),
+            Msg::GameRecorded(result) => {
+                st.game_recording = wins::game_recording(false);
+                self.dirty |= topic::STATS;
+                match result {
+                    Ok(file) => self.say("Recording saved", &file),
+                    Err(message) => self.say("Record screen", message),
+                }
+            }
+            Msg::GameShot(path) => match path {
+                Some(file) => self.say("Screenshot saved", &file.to_string_lossy()),
+                None => self.say("Screenshot", "Could not save this monitor. Try Win+Shift+S to select a region."),
+            },
             Msg::SnipFailed => self.say(tr("Screenshot"), "Snipping Tool did not open. Check that it is installed and enabled."),
             Msg::Players(players) => {
                 st.players = players;
@@ -1027,7 +1047,7 @@ impl App {
             Msg::Windows(wins::Change::NativeStart(host)) => self.after(Tick::NativeStart(host), 320),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
-                if self.game {
+                if self.game || self.st.cfg.games.step_aside {
                     self.after(Tick::Windows, 40);
                 }
             }
@@ -1044,7 +1064,10 @@ impl App {
                     self.after(Tick::Cover, 300);
                 }
             }
-            Msg::Stats(s, top) => {
+            Msg::Stats(s, top, gpu) => {
+                if let Some(gpu) = gpu {
+                    st.bench.sample(s.cpu, gpu, s.mem_used, s.mem_total);
+                }
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
@@ -1219,6 +1242,9 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::DesktopPicture(i, revision, path) => {
+                if revision == self.st.desktops.revision { self.desktop_picture(i, path); }
+            }
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1267,10 +1293,11 @@ impl App {
         jobs::wallpaper(&self.link, main, v);
     }
 
-    fn monitors(&self) -> Vec<util::Monitor> {
+    fn monitors(&mut self) -> Vec<util::Monitor> {
         let all = util::monitors();
+        self.st.displays.clone_from(&all);
         match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
+            0 if self.st.cfg.bar.all_screens => all.into_iter().filter(|m| m.primary || !self.st.cfg.bar.hidden_displays.contains(&m.name)).collect(),
             0 => all.into_iter().take(1).collect(),
             bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
         }
@@ -1355,9 +1382,10 @@ impl App {
     }
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
-        let on = !self.run.trial && !self.game;
+        let pass = self.game_screen.is_some() && !(crate::update::paired() && util::rust_shell());
+        let on = !self.run.trial && !pass;
         let win_key = g.win_key || crate::update::paired();
-        let win_only = !self.run.trial && self.game && win_key;
+        let win_only = !self.run.trial && pass && win_key;
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && win_key, Relaxed);
         keys::FILES.store(on && crate::update::paired(), Relaxed);
@@ -1453,13 +1481,69 @@ impl App {
         }
     }
 
+    pub(crate) fn game_overlay(&mut self) {
+        let overlay=What::Quick(Quick::Gaming);
+        if self.panel()==Some(&overlay) {self.close(true);}
+        else {
+            self.st.game_page = GamePage::Controls;
+            self.st.game_recording = wins::game_recording(false);
+            self.st.bench.reopen();
+            self.later(Tick::Stats, 0);
+            self.game_sessions(wins::root_owner(wins::foreground()));
+            self.open(overlay,Some(self.here()),None);
+        }
+    }
+
+    fn game_sessions(&mut self, front: isize) {
+        let st = &self.st;
+        let mut sessions = Vec::new();
+        for w in &st.wins {
+            let exe = w.exe.to_lowercase();
+            let key = st.owner.get(&w.hwnd).unwrap_or(&w.exe);
+            let cs = smooth_core::tasks::cs2_identity(&exe, &w.aumid)
+                || smooth_core::tasks::cs2_identity(key, key);
+            let game = cs || (!exe.is_empty() && (crate::desktops::marked(st, &exe)
+                || exe.contains("\\steamapps\\common\\") || wins::listed_game(&exe)));
+            let activity = match (game, w.hwnd == front) {
+                (true, true) => GameActivity::Playing,
+                (true, false) => GameActivity::Running,
+                (false, true) => GameActivity::App,
+                (false, false) => continue,
+            };
+            let name = if cs { "Counter-Strike 2".into() } else { st.app_name(key) };
+            sessions.push(GameSession { hwnd: w.hwnd, key: key.clone(), name, activity });
+        }
+        sessions.sort_by_key(|s| match s.activity {
+            GameActivity::Playing => 0, GameActivity::Running => 1, GameActivity::App => 2,
+        });
+        let mut seen = std::collections::HashSet::new();
+        sessions.retain(|s| s.key.is_empty() || seen.insert(s.key.clone()));
+        if sessions != self.st.game_sessions {
+            self.st.game_sessions = sessions;
+            self.dirty |= topic::VIEW;
+        }
+    }
+
     pub fn windows(&mut self) {
         let mut list = self.lister.list();
         self.st.desktops.visible(&mut list);
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
+        let cs2 = |w:&smooth_platform::wins::Win| {
+            smooth_core::tasks::cs2_identity(&w.exe,&w.aumid) ||
+                (w.exe.is_empty() && matches!(w.title.as_str(),"Counter-Strike 2" | "Counter-Strike 2 - DirectX 11" | "Counter-Strike 2 - Vulkan"))
+        };
+        let game=list.iter().find(|w|cs2(w)).map(|w|{
+            let id=st.pins().iter().find(|p|smooth_core::tasks::cs2_identity(p,p))
+                .cloned().unwrap_or_else(||smooth_core::tasks::CS2.to_string());
+            (w.pid,id)
+        });
         for w in &list {
+            if let Some((_,id))=game.as_ref().filter(|(pid,_)|cs2(w) || (w.pid!=0 && w.pid==*pid)) {
+                owner.insert(w.hwnd,id.clone());
+                continue;
+            }
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
@@ -1473,7 +1557,9 @@ impl App {
             owner.insert(w.hwnd, id);
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        let pins = st.pins().to_vec();
+        let mut pins = st.pins().to_vec();
+        let mut first_game=true;
+        pins.retain(|id| !smooth_core::tasks::cs2_identity(id,id) || std::mem::take(&mut first_game));
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
@@ -1487,7 +1573,7 @@ impl App {
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
+        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| (t.id.contains(":\\") || smooth_core::tasks::cs2_identity(&t.id,&t.id)) && st.icons.borrow().contains_key(&t.id)) {
             // Its picture was looked for while there was no window to ask.
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
@@ -1497,6 +1583,9 @@ impl App {
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
+        if self.panel() == Some(&What::Quick(Quick::Gaming)) {
+            self.game_sessions(self.st.active);
+        }
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             self.close(!self.soft);
@@ -1530,25 +1619,30 @@ impl App {
             covered.clear();
             self.reached.clear();
         }
-        let front_is_game = !covered.is_empty() && {
-            let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
-            wins::fullscreen(front).is_some() && known || wins::game_running()
-        };
-        let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
-        let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
-        if game != self.game {
+        let games = &self.st.cfg.games;
+        let full = wins::fullscreen(front);
+        let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
+        let known = games.step_aside && !exe.is_empty() && (full.is_some() || games.windowed)
+            && (crate::desktops::marked(&self.st, &exe) || exe.contains("\\steamapps\\common\\") || wins::listed_game(&exe));
+        let front_is_game = known || full.is_some() && wins::game_running();
+        let overlay = self.game && !front_is_game && wins::shell_overlay(front);
+        let game = step_aside_game(games.step_aside, self.game, full.is_some() || games.windowed, front_is_game, overlay);
+        let target = game_display(game, overlay, self.game_screen, full);
+        if game && games.silence {
+            self.st.toast = None;
+            self.st.code = None;
+        }
+        if game != self.game || target != self.game_screen {
             self.game = game;
+            self.game_screen = target;
             self.desktop_preview.clear();
-            let switcher = self.shown.panel.as_ref().filter(|p| p.what == What::Switcher).map(|p| p.monitor);
             if game {
-                if switcher.is_none() { self.close(false); }
                 self.take_keys();
             } else {
                 self.take_over();
             }
             for s in &self.screens {
-                s.vanish(game && switcher != Some(s.m.id));
+                s.vanish(target == Some(s.m.id) && !self.shown.panel.as_ref().is_some_and(|p| p.monitor == s.m.id));
             }
             self.dirty |= topic::CLOCK;
         }
@@ -1573,7 +1667,7 @@ impl App {
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
-            let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
+            let full = self.covered.contains(&id) || self.game_screen == Some(id);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
@@ -1609,6 +1703,7 @@ impl App {
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
+        if self.game && self.st.cfg.games.silence { return false; }
         let (st, now) = (&self.st, Instant::now());
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
@@ -1716,7 +1811,7 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
+        if self.game_screen == Some(monitor) {
             if let Some(screen) = self.screen(monitor) {
                 screen.vanish(false);
             }
@@ -1850,7 +1945,7 @@ impl App {
             }
         }
         self.before = 0;
-        if self.game {
+        if self.game_screen == Some(p.monitor) {
             if let Some(screen) = self.screen(p.monitor) {
                 screen.vanish(true);
             }
@@ -1912,10 +2007,11 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.game && self.st.cfg.games.silence || self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
+        if self.game && self.st.cfg.games.silence { return; }
         // The same thing said twice: by a program and by the phone, or as a balloon that Windows
         // turns into a notification.
         let text = format!("{}\n{}", n.title, n.body);
@@ -2200,7 +2296,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || was.bar.hidden_displays != now.bar.hidden_displays {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2212,7 +2308,7 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
-        if g(&was) != g(&now) {
+        if g(&was) != g(&now) || was.games != now.games {
             self.take_over();
             self.look_around();
         }
@@ -2321,6 +2417,10 @@ fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: 
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
 
+fn game_display(active: bool, overlay: bool, previous: Option<isize>, fullscreen: Option<isize>) -> Option<isize> {
+    if !active { None } else if overlay { previous } else { fullscreen }
+}
+
 /// Start the interface and stay in it until the end.
 pub fn start(run: Run) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
@@ -2340,6 +2440,15 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaming_only_hides_the_affected_display() {
+        assert_eq!(game_display(true, false, None, Some(3)), Some(3));
+        assert_eq!(game_display(true, true, Some(3), None), Some(3));
+        assert_eq!(game_display(true, false, Some(3), Some(2)), Some(2));
+        assert_eq!(game_display(true, false, Some(2), None), None);
+        assert_eq!(game_display(false, false, Some(2), Some(2)), None);
+    }
 
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {

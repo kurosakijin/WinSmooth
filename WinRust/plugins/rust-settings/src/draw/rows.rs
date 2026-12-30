@@ -14,10 +14,16 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
         let body = a.fonts[0];
         let small = a.fonts[3];
         // a switch at the right end of `inner`: None is drawn disabled
-        let switch_text = |r: RECT| if t.themed { RECT { right: r.right - p(54), ..r } } else { r };
+        let switch_text = |r: RECT| RECT { right: r.right - p(94), ..r };
         let switch = |i: usize, inner: RECT, r: RECT, on: Option<bool>| {
             let at = fx::FX.with_borrow_mut(|f| f.knob(i, on == Some(true))); // the knob glides
             glass::with_canvas(mem, |g| glass::switch(g, inner.right, (r.top + r.bottom) / 2, on.map(|_| at), &t, a.dpi, false));
+        };
+        let status = |ink: &mut Ink, inner: RECT, value: Option<bool>| {
+            if let Some(on) = value {
+                let r = RECT { left: inner.right-p(90), right: inner.right-p(52), ..inner };
+                ink.body(14.0, if on { "On" } else { "Off" }, r, t.fg, DT_RIGHT);
+            }
         };
         let (cl, cr) = col(cw, a.dpi);
         let tops = row_tops(&pg.rows);
@@ -77,6 +83,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let mut inner = inner;
             if matches!(row, Row::Cycle(..) | Row::Switch(..) | Row::Toggle { .. }) {
                 let glyph = match row {
+                    Row::Cycle(_,_,Op::Advanced(k)) | Row::Switch(_,_,Op::Advanced(k)) => k.icon(),
+                    Row::Toggle { name:"Subtitles", .. } => "\u{E7F0}",
+                    Row::Toggle { name:"Hardware", .. } => "\u{E950}",
+                    Row::Toggle { name:"Cache", .. } => "\u{E977}",
+                    Row::Cycle(_, _, Op::Recording(id)) => ["\u{E823}", "\u{E7F4}", "\u{E9D2}", "\u{E714}"][*id],
                     Row::Cycle(_, _, Op::Res) => "\u{E9A6}",
                     Row::Cycle(_, _, Op::Scale) => "\u{E8A7}",
                     Row::Cycle(_, _, Op::Orient) => "\u{E7AD}",
@@ -102,12 +113,15 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::Toggle { label, key, name, on_when, default } => {
                     ink.body(14.5, label, switch_text(inner), t.fg, DT_LEFT);
-                    switch(i, inner, r, value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default))));
+                    let v = value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default)));
+                    status(ink, inner, v);
+                    switch(i, inner, r, v);
                 }
                 Row::Switch(label, value, op) => {
                     let hint = if t.themed && matches!(op, Op::Aurora) { Some(look::colors::original_hint()) } else { hint };
                     let v = value_switch(i, value);
-                    let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
+                    let lr = switch_text(inner);
+                    status(ink, inner, v);
                     row_label(ink, label, hint, r, lr, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
                     switch(i, inner, r, v);
                 }

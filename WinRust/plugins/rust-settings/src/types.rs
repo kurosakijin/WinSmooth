@@ -1,6 +1,6 @@
 //! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
-use crate::{audio, bright, ext, live, menu, net, overview, power, preferences, sidebar, wifi};
+use crate::{advanced, audio, bright, ext, live, menu, net, overview, power, preferences, sidebar, wifi};
 use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
@@ -86,6 +86,8 @@ pub(crate) enum Tone {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Op {
+    Advanced(advanced::Setting),
+    Recording(usize),
     Preference(preferences::Pref),
     Res,
     Hz,
@@ -136,8 +138,6 @@ pub(crate) enum Op {
     LivePause,
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
-    FwDomain, FwPrivate, FwPublic, SmartScreen,
-    EdgeSmartScreen, EdgePua, MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -145,6 +145,7 @@ pub(crate) const LANGS: [winrust_common::Lang; 15] = [winrust_common::Lang::En, 
 
 #[derive(Clone)]
 pub(crate) enum Cmd {
+    Advanced(advanced::Action),
     Page(usize),
     Startup(winrust_common::startup::Scope, String, bool),
     UpdateDetails(String),
@@ -277,6 +278,7 @@ pub(crate) enum Act {
     MenuToggle(String),
     Home,
     Nav(sidebar::Nav),
+    About(crate::about::Action),
     Part(usize, overview::Part, RECT),
     Track(i32),
     Flip(&'static str, &'static str, u32),

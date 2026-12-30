@@ -41,6 +41,9 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    if code.0 == 0 && util::rust_shell() && taskbar::explorer_bars().is_empty() {
+        return;
+    }
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();

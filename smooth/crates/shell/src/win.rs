@@ -78,6 +78,8 @@ pub enum Call {
     Privacy = 5,
     Keys = 6,
     Bar = 7,
+    GameSession = 8,
+    GameOverlay = 9,
 }
 
 thread_local! {
@@ -300,6 +302,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 v if v == Call::Focus as usize => Call::Focus,
                 v if v == Call::Privacy as usize => Call::Privacy,
                 v if v == Call::Keys as usize => Call::Keys,
+                v if v == Call::GameOverlay as usize => Call::GameOverlay,
+                v if v == Call::GameSession as usize => Call::GameSession,
                 v if v == Call::Bar as usize => Call::Bar,
                 _ => Call::Show,
             })),

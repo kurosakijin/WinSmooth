@@ -31,6 +31,62 @@ unsafe fn overflow(h: HWND, l: &Layout) -> i32 {
     menu::track(h, m)
 }
 
+fn arrow_at(x:i32,y:i32)->Option<(RECT,usize)> {
+    DROPS.with_borrow(|v|v.iter().find(|(r,_)|inside(r,x,y)).copied())
+}
+
+unsafe fn subfolders(h:HWND, arrow:RECT, i:usize) {
+    use std::os::windows::fs::MetadataExt;
+    use std::sync::atomic::Ordering::Relaxed;
+    let Some(parent)=crumb_path(i) else {return};
+    let mut at=POINT{x:arrow.left,y:arrow.bottom+sc(4)};
+    ClientToScreen(h,&mut at);
+    let owner=GetParent(h);
+    let hidden=SHOW_HIDDEN.load(Relaxed);
+    let system=SHOW_SYSTEM.load(Relaxed);
+    let root=parent.clone();
+    let (tx,rx)=std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move||{
+        let rows=std::fs::read_dir(&root).map(|entries|{
+            let mut dirs=entries.flatten().filter_map(|e|{
+                let m=e.metadata().ok()?;
+                (m.file_attributes()&16!=0 && !concealed(m.file_attributes(),hidden,system)).then(||e.file_name())
+            }).collect::<Vec<_>>();
+            dirs.sort_by_cached_key(|name|name.to_string_lossy().to_lowercase());
+            dirs
+        });
+        let _=tx.send(rows);
+    });
+    let current=cur_dir();
+    let m=CreatePopupMenu();
+    let mut paths=Vec::new();
+    match rx.recv_timeout(std::time::Duration::from_millis(180)) {
+        Ok(Ok(dirs)) if dirs.is_empty()=>menu::item_off(m,0,"\u{E8B7}",t!("Нет вложенных папок","No subfolders")),
+        Ok(Ok(dirs))=>{
+            for (page,chunk) in dirs.chunks(16).enumerate() {
+                let page_menu=if page==0 {m} else {CreatePopupMenu()};
+                for name in chunk {
+                    let path=parent.join(name);
+                    let active=current.strip_prefix(&parent).ok().and_then(|r|r.iter().next())==Some(name.as_os_str());
+                    paths.push(path);
+                    menu::item(page_menu,paths.len(),"\u{E8B7}",&name.to_string_lossy(),active);
+                }
+                if page>0 {
+                    let title=format!("{} … {}",chunk[0].to_string_lossy(),chunk[chunk.len()-1].to_string_lossy());
+                    menu::submenu(m,"\u{E8B7}",&title,page_menu);
+                }
+            }
+        }
+        _=>{paths.push(parent);menu::item(m,1,"\u{E8B7}",t!("Открыть папку","Open folder"),false);}
+    }
+    let choice=menu::track_at(owner,m,Some(at));
+    HOT.set(NONE);
+    InvalidateRect(h,ptr::null(),0);
+    if let Some(path)=paths.get(choice.wrapping_sub(1) as usize) {
+        if GetKeyState(0x11)<0 {crate::tab_open(path.clone());} else {crate::go(owner,path.clone());}
+    }
+}
+
 // ---------- chrome window ----------
 
 pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -85,7 +141,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             let l = layout_now();
-            let k = match hit(&l, x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
+            let k = match hit(&l, x, y) { NONE => arrow_at(x,y).map_or_else(||crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), |(_,i)|CRUMB_MENU+i as i32), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k {
@@ -104,6 +160,10 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let l = layout_now();
             let k = hit(&l, x, y);
             if k == NONE {
+                if let Some((rect,i))=arrow_at(x,y) {
+                    if m==WM_LBUTTONDOWN { subfolders(h,rect,i); }
+                    return 0;
+                }
                 if let Some(i) = crumb_at(x, y) {
                     if m == WM_MBUTTONDOWN { // as on a folder in the list
                         if let Some(p) = crumb_path(i) { crate::tab_open(p); }
