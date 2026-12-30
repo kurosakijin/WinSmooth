@@ -11,9 +11,12 @@ fn main() {
     for var in ["WINRUST_DEV_BUILD", "WINRUST_DEV_SHA", "WINRUST_DEV_RUN_ID", "WINRUST_DEV_RUN_NUMBER", "CARGO_CFG_TARGET_ARCH"] {
         println!("cargo:rerun-if-env-changed={var}");
     }
-    embed_resource::compile("app.rc", embed_resource::NONE).manifest_required().unwrap();
-
     let out_dir = Path::new(&env::var("OUT_DIR").unwrap()).to_path_buf();
+    let version = env!("CARGO_PKG_VERSION");
+    let number = format!("{},{},{},0", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"));
+    let resource = out_dir.join("app.rc");
+    fs::write(&resource, include_str!("app.rc").replace("@VERSION_NUMBER@", &number).replace("@VERSION_TEXT@", version)).unwrap();
+    embed_resource::compile(&resource, embed_resource::NONE).manifest_required().unwrap();
     let dev_meta = embedded_dev_meta(
         env::var("WINRUST_DEV_BUILD").ok().as_deref(),
         env::var("WINRUST_DEV_SHA").ok().as_deref(),
