@@ -182,10 +182,16 @@ pub(super) fn current(h: HWND) -> Option<Volume> {
 }
 
 
+fn panes(cx:i32,cy:i32) -> [RECT;2] {
+    let split = px(54)+(cy-px(70))*11/20;
+    [RECT{left:px(14),right:cx-px(14),top:px(54),bottom:split-px(6)},
+     RECT{left:px(14),right:cx-px(14),top:split+px(6),bottom:cy-px(14)}]
+}
+
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", ar: "القرص / القسم", zh: "磁盘 / 分区", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición", fr: "Disque / partition", de: "Datenträger / Partition", tr: "Disk / bölüm", pl: "Dysk / partycja"), 260), (t!("Буква", "Letter", ar: "الحرف", zh: "驱动器号", tw: "代號", uk: "Літера", es: "Letra", fr: "Lettre", de: "Buchst.", tr: "Harf", pl: "Litera"), 60), (t!("Метка", "Label", ar: "التسمية", zh: "卷标", tw: "標籤", uk: "Мітка", es: "Etiqueta", fr: "Nom", de: "Bezeichnung", tr: "Etiket", pl: "Etykieta"), 150), (t!("Файловая система", "File system", ar: "نظام الملفات", zh: "文件系统", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos", fr: "Système de fichiers", de: "Dateisystem", tr: "Dosya sistemi", pl: "System plików"), 110), (t!("Размер", "Size", ar: "الحجم", zh: "大小", tw: "大小", uk: "Розмір", es: "Tamaño", fr: "Taille", de: "Größe", tr: "Boyut", pl: "Rozmiar"), 90), (t!("Свободно", "Free", ar: "حر", zh: "可用空间", tw: "可用空間", uk: "Вільно", es: "Libre", fr: "Libre", de: "Frei", tr: "Boş", pl: "Wolne"), 90)]) as isize);
+            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", ar: "القرص / القسم", zh: "磁盘 / 分区", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición", fr: "Disque / partition", de: "Datenträger / Partition", tr: "Disk / bölüm", pl: "Dysk / partycja"), 204), (t!("Буква", "Letter", ar: "الحرف", zh: "驱动器号", tw: "代號", uk: "Літера", es: "Letra", fr: "Lettre", de: "Buchst.", tr: "Harf", pl: "Litera"), 60), (t!("Метка", "Label", ar: "التسمية", zh: "卷标", tw: "標籤", uk: "Мітка", es: "Etiqueta", fr: "Nom", de: "Bezeichnung", tr: "Etiket", pl: "Etykieta"), 150), (t!("Файловая система", "File system", ar: "نظام الملفات", zh: "文件系统", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos", fr: "Système de fichiers", de: "Dateisystem", tr: "Dosya sistemi", pl: "System plików"), 110), (t!("Размер", "Size", ar: "الحجم", zh: "大小", tw: "大小", uk: "Розмір", es: "Tamaño", fr: "Taille", de: "Größe", tr: "Boyut", pl: "Rozmiar"), 90), (t!("Свободно", "Free", ar: "حر", zh: "可用空间", tw: "可用空間", uk: "Вільно", es: "Libre", fr: "Libre", de: "Frei", tr: "Boş", pl: "Wolne"), 90)]) as isize);
             map::create(h);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[
                 (1, t!("Открыть", "Open", ar: "فتح", zh: "打开", tw: "開啟", uk: "Відкрити", es: "Abrir", fr: "Ouvrir", de: "Öffnen", tr: "Aç", pl: "Otwórz")),
@@ -200,16 +206,30 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 (4, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", zh: "刷新\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5", pl: "Odśwież\tF5")),
                 (5, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", zh: "以管理员身份重新启动", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat", pl: "Uruchom ponownie jako administrator")),
             ])]);
+            tools::setup(h,&[list_h(),map::map_h()],false);
             load();
         }
+        WM_GETMINMAXINFO => console::minimum(lp),
+        WM_COMMAND if tools::handle(h,wp,lp,4) => {}
         WM_SIZE => {
             let (cx, cy) = client(h);
-            let list = cy * 11 / 20;
-            place(list_h(), 0, 0, cx, list);
-            place(map::map_h(), 0, list, cx, cy - list);
+            tools::arrange(h,cx,false);
+            let [a,b] = panes(cx,cy);
+            tools::surround(list_h(),a);
+            tools::fit_column(list_h(), 2, 6, 96);
+            tools::surround(map::map_h(),b);
+        }
+        WM_PAINT => {
+            crate::draw::paint(h,|dc,r|{
+                crate::draw::fill(dc,&r,winrust_common::style::pal().bg);
+                let [a,b] = panes(r.right,r.bottom);
+                tools::pane(dc,a,"\u{EDA2}",t!("Тома","Volumes"));
+                tools::pane(dc,b,"\u{E9F9}",t!("Разделы дисков","Disk layout"));
+            });
         }
         WM_NOTIFY => {
             match notification(lp) {
+                (1, NM_CUSTOMDRAW) => return console::report(lp,console::Report::Disks),
                 (1, NM_DBLCLK) => open(h),
                 (1, LVN_ITEMCHANGED) => map::follow(),
                 _ => {}
@@ -228,7 +248,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             9 => delete(h),
             _ => {}
         },
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => { console::detach(h); unsafe { PostQuitMessage(0) }; }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0

@@ -176,14 +176,15 @@ fn paint(h: HWND) {
                 let disk = &disks[d];
                 let on = chosen == Some(row_of(disk, piece));
                 let edge = if on { px(2) } else { 1 };
-                draw::fill(dc, &r, if on { p.accent } else { p.line });
+                draw::round(dc, &r, px(12), if on { p.accent } else { p.line }, None);
                 let mut r = RECT { left: r.left + edge, top: r.top + edge, right: r.right - edge, bottom: r.bottom - edge };
-                draw::fill(dc, &r, if on { p.hover } else { draw::card() });
+                draw::round(dc, &r, px(10), if on { p.hover } else { draw::card() }, None);
                 let free;
                 let lines = match piece.map(|i| disk.pieces[i]) {
                     None => &disk.lines,
                     Some((part, size)) => {
-                        draw::fill(dc, &RECT { bottom: r.top + px(6), ..r }, if part.is_some() { p.accent } else { p.dim });
+                        let bar = RECT { left:r.left+px(4),right:r.right-px(4),top:r.top+px(2),bottom:r.top+px(6) };
+                        if bar.right > bar.left { draw::round(dc, &bar, px(4), if part.is_some() { p.accent } else { p.dim },None); }
                         r.top += px(6);
                         free = match part {
                             Some(i) => { let v = &disk.parts[i]; [v.name.clone(), format!("{} {}", size_text(size), v.fs), v.status.clone()] }

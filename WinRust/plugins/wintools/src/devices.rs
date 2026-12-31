@@ -402,7 +402,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_NOTIFY => {
             if notification(lp) == (console::GROUP as usize, NM_CUSTOMDRAW) {
                 let images = send(ctl_h(0),TVM_GETIMAGELIST,TVSIL_NORMAL as usize,0);
-                return console::report(lp,Some(images));
+                return console::report(lp,console::Report::Devices(images));
             } else if notification(lp) == (1, TVN_SELCHANGEDW) {
                 describe();
             } else if notification(lp) == (console::GROUP as usize, LVN_ITEMACTIVATE) {

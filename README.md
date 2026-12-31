@@ -159,7 +159,7 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 <tr>
 <td width="50%" valign="top">
 <a href="docs/images/gaming.png"><img src="docs/images/gaming.png" width="100%" alt="Game Bar in WinSmooth"></a>
-<p><strong>Game Bar</strong><br>Press <kbd>Win</kbd> + <kbd>G</kbd> over a game, app or desktop. Capture a screenshot or start a local recording. Choose resolution, frame rate, bitrate and encoder in capture settings.</p>
+<p><strong>Game Bar</strong><br>Press <kbd>Win</kbd> + <kbd>G</kbd> over a game, app or desktop. Take a screenshot or record locally with your choice of resolution, frame rate, bitrate and encoder. If Windows asks which app should open <code>ms-gamingoverlay</code>, select <strong>WinSmooth Game Bar</strong> and choose <strong>Always</strong>.</p>
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/gaming-performance.png"><img src="docs/images/gaming-performance.png" width="100%" alt="Benchmark in WinSmooth"></a>
@@ -198,7 +198,7 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/calculator.png"><img src="docs/images/calculator.png" width="100%" alt="Calculator in WinSmooth"></a>
-<p><strong>Calculator</strong><br>Switch modes and review calculation history and memory.</p>
+<p><strong>Calculator</strong><br>Switch between standard, scientific and programmer modes or convert units. Widen the window to keep your calculation history beside the keypad.</p>
 </td>
 </tr>
 <tr>
@@ -228,7 +228,7 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/reg.png"><img src="docs/images/reg.png" width="100%" alt="Registry Editor in WinSmooth"></a>
-<p><strong>Registry Editor</strong><br>Browse registry hives, keys and values.</p>
+<p><strong>Registry Editor</strong><br>Navigate by path or tree, search for a key and compare value names, types and data side by side. The preview uses sample values.</p>
 </td>
 </tr>
 <tr>
@@ -243,11 +243,15 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 </tr>
 </table>
 
-WinTools also includes Disk Management and a notification utility.
+### Disk Management
+
+[![Disk Management showing sample volumes and a partition map](docs/images/disk-management.png)](docs/images/disk-management.png)
+
+Compare capacity and free space in the volume list. The map underneath shows how partitions share a physical disk. This preview uses sample volumes. WinTools also includes a notification utility.
 
 ## Updates and recovery
 
-- **Update** from setup to refresh installed components. With automatic updates enabled, Task Scheduler checks for releases every hour, even when Windows Explorer is closed. Choose automatic installation or a notification first. WinSmooth verifies the signed manifest and installer digest before applying a download.
+- **Update** from setup to refresh installed components. With automatic updates enabled, the hourly `WinRust-update` task runs the installed updater directly, even when `explorer.exe` is stopped. Choose automatic installation or a notification first. WinSmooth verifies the signed manifest and installer digest before applying a download.
 - **Remove WinSmooth** from setup to restore the Windows shell. Removal cannot recover deleted files or packages removed by cleanup.
 - **If the desktop is unavailable**, press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd>, select **Run new task** and enter the full path to your saved installer. You can also run `explorer.exe` to open Windows Explorer.
 - **WinSmooth Recovery** lets you start the taskbar, rescue files in Explorer, read logs in Notepad and open Task Manager, Control Panel or Command Prompt. Open setup to update or remove WinSmooth.

@@ -279,7 +279,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_COMMAND if console::command(h, wp, lp, 2) => {}
         WM_NOTIFY => {
             let (id, code) = notification(lp);
-            if id == 2 && code == NM_CUSTOMDRAW { return console::report(lp,None); }
+            if id == 2 && code == NM_CUSTOMDRAW { return console::report(lp,console::Report::Events); }
             if id == 2 && code == LVN_ITEMCHANGED {
                 details(h);
             } else if id == 2 && code == LVN_COLUMNCLICK {

@@ -259,6 +259,7 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
 
 
 pub mod console;
+pub mod tools;
 mod controls;
 mod dialogs;
 
@@ -274,6 +275,9 @@ pub const KIND_FLAT_STRIP: usize = 3; // flat, on the darker tab strip
 pub const KIND_ACCENT: usize = 4;
 pub const KIND_ICON: usize = 5;
 pub const KIND_COMMAND: usize = 6;
+pub const KIND_TOOL: usize = 7;
+pub const KIND_NUMBER: usize = 8;
+pub const KIND_OPERATOR: usize = 9;
 
 pub fn set_kind(button: HWND, kind: usize) {
     unsafe { SetPropW(button, w("wr-kind").as_ptr(), kind as HANDLE) };

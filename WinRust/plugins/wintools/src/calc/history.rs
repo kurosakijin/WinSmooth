@@ -12,6 +12,7 @@ pub(super) fn add(line: &str, result: &str) {
     let list = item(HISTORY);
     let line = w(line);
     send(list, LB_INSERTSTRING, 0, line.as_ptr() as isize);
+    if send(list,LB_GETCOUNT,0,0) == 1 { super::ui::layout(unsafe {GetParent(list)}); }
     LINES.with_borrow_mut(|l| l.insert(0, result.to_string()));
     let mut size = SIZE { cx: 0, cy: 0 };
     unsafe {
@@ -30,6 +31,7 @@ pub(super) fn clear() {
     send(list, LB_RESETCONTENT, 0, 0);
     send(list, LB_SETHORIZONTALEXTENT, 0, 0);
     LINES.take();
+    super::ui::layout(unsafe {GetParent(list)});
 }
 
 /// The result of the selected line, or of the newest one.

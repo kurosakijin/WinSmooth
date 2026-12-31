@@ -267,9 +267,8 @@ pub fn apps(link: &Link) {
             if own_shell { os::viewers::integrate(&mut v, &mut folders); }
             for a in &mut v {
                 let target = a.target.to_ascii_lowercase();
-                if own_shell && a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    a.name = "Explorer".into();
-                } else if target.ends_with(r"\winrust-files\rs-files.exe") || target.ends_with(r"\rust-explorer\rust-explorer.exe") {
+                if (own_shell && a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER))
+                    || target.ends_with(r"\winrust-files\rs-files.exe") || target.ends_with(r"\rust-explorer\rust-explorer.exe") {
                     a.name = "Explorer".into();
                 } else if target.ends_with(r"\rust-settings\rust-settings.exe") {
                     a.name = if a.name.contains("Defender") { "Defender" } else { "Control Panel" }.into();

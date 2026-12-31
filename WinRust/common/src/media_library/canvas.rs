@@ -11,10 +11,7 @@ pub fn fill(dc:HDC,r:RECT,col:u32,rad:i32) {
     unsafe{
         SetDCBrushColor(dc,col);
         if rad==0 {FillRect(dc,&r,GetStockObject(DC_BRUSH));return;}
-        let pen=SelectObject(dc,GetStockObject(NULL_PEN));
-        let brush=SelectObject(dc,GetStockObject(DC_BRUSH));
-        RoundRect(dc,r.left,r.top,r.right+1,r.bottom+1,2*rad,2*rad);
-        SelectObject(dc,brush);SelectObject(dc,pen);
+        crate::dialog::control_face(dc,r,rad,col,col);
     }
 }
 type FontKey = (i32,i32,bool);

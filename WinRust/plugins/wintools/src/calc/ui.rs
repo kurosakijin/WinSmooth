@@ -1,5 +1,7 @@
 use super::{eval::{categories, clean, convert, calc}, history, keys::press, num::{Num, RADIANS, show}};
 use crate::gui::*;
+use crate::draw;
+use windows_sys::Win32::Graphics::Gdi::{DT_CENTER, DT_SINGLELINE, DT_VCENTER};
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
 
@@ -111,6 +113,7 @@ pub(super) fn set_mode(h: HWND, mode: Mode) {
         put(&calc(&left).map_or(String::new(), Num::show));
     }
     MODE.set(mode);
+    set_text(item(KEY0+3), if mode == Mode::Programmer { t!("Очистить","Clear") } else { "C" });
     let visible = |id: usize, on: bool| unsafe { ShowWindow(item(id), if on { SW_SHOW } else { SW_HIDE }) };
     let keys = mode != Mode::Converter;
     for i in 0..BASE.len() + MEMORY.len() {
@@ -128,10 +131,10 @@ pub(super) fn set_mode(h: HWND, mode: Mode) {
         visible(id, !keys);
     }
     let (width, height) = match mode {
-        Mode::Standard => (560, 500),
-        Mode::Scientific => (760, 500),
-        Mode::Programmer => (760, 580),
-        Mode::Converter => (440, 260),
+        Mode::Standard => (636, 576),
+        Mode::Scientific => (848, 576),
+        Mode::Programmer => (848, 656),
+        Mode::Converter => (478, 348),
     };
     unsafe {
         SetWindowPos(h, std::ptr::null_mut(), 0, 0, px(width), px(height), SWP_NOMOVE | SWP_NOZORDER);
@@ -141,74 +144,146 @@ pub(super) fn set_mode(h: HWND, mode: Mode) {
     update();
 }
 
+fn history_width(width: i32) -> i32 {
+    let threshold = if MODE.get() == Mode::Standard { 554 } else { 730 };
+    if width >= px(threshold) { (width/3).clamp(px(190),px(300)) } else { 0 }
+}
+
+fn paint(h: HWND) {
+    use winrust_common::{dialog::control_face, style::{self,pal}};
+    let p = pal();
+    let (cx,cy) = client(h);
+    let history = history_width(cx);
+    let converter = MODE.get() == Mode::Converter;
+    draw::paint(h,|dc,area| {
+        draw::fill(dc,&area,p.bg);
+        let right = cx - history - px(12);
+        let field = RECT{left:px(12),top:px(54),right,bottom:px(126)};
+        let fill = if style::style() == style::Style::Normal {style::card()} else {p.bg};
+        unsafe {control_face(dc,field,px(8),fill,p.line);}
+        if converter {
+            unsafe {control_face(dc,RECT{top:px(229),bottom:px(293),..field},px(8),p.bg,p.line);}
+            draw::glyph(dc,"\u{E72A}",RECT{left:cx/2-px(16),right:cx/2+px(16),top:px(180),bottom:px(214)},p.dim,12);
+        } else if history > 0 {
+            let r = RECT{left:cx-history,top:px(54),right:cx-px(12),bottom:cy-px(12)};
+            unsafe {control_face(dc,r,px(8),fill,p.line);}
+            if send(item(HISTORY),LB_GETCOUNT,0,0) == 0 {
+                let mid = (r.top+r.bottom)/2;
+                draw::glyph(dc,"\u{E81C}",RECT{top:mid-px(41),bottom:mid,..r},p.dim,22);
+                draw::text(dc,t!("Журнал пуст","No history yet"),RECT{top:mid,bottom:mid+px(38),..r},p.dim,
+                    &draw::Font::new("Segoe UI",10,400),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            }
+        }
+    });
+}
+
 pub(super) fn layout(h: HWND) {
     let (cx, cy) = client(h);
-    let gap = px(4);
+    let gap = px(5);
+    let pad = px(12);
     let mode = MODE.get();
-    place(item(FIELD), gap, gap, cx - 2 * gap, px(52));
-    let mut top = px(60);
+    let history = history_width(cx);
+    let area = cx - history - 2 * pad + gap;
+    let name = match mode {
+        Mode::Standard => t!("Обычный","Standard"), Mode::Scientific => t!("Инженерный","Scientific"),
+        Mode::Programmer => t!("Программист","Programmer"), Mode::Converter => t!("Преобразователь","Converter"),
+    };
+    unsafe {
+        set_text(GetDlgItem(h,tools::FIRST as i32),name);
+        let show = mode != Mode::Converter && history > 0 && send(item(HISTORY),LB_GETCOUNT,0,0) > 0;
+        ShowWindow(item(HISTORY),if show {SW_SHOWNA} else {SW_HIDE});
+        ShowWindow(GetDlgItem(h,tools::SECOND as i32),if mode == Mode::Converter {SW_HIDE} else {SW_SHOWNA});
+    }
+    tools::at(h,tools::FIRST,pad,px(10),px(152));
+    tools::at(h,tools::SECOND,cx-px(120),px(10),px(108));
+    place(item(FIELD),px(25),px(69),area-gap-px(26),px(45));
+    let mut top = px(134);
+    console::redraw(h);
     if mode == Mode::Converter {
-        place(item(CAT), gap, top, cx - 2 * gap, px(200));
-        place(item(FROM), gap, top + px(34), cx / 2 - 2 * gap, px(240));
-        place(item(TO), cx / 2 + gap, top + px(34), cx / 2 - 2 * gap, px(240));
-        place(item(RESULT), gap, top + px(72), cx - 2 * gap, px(52));
+        place(item(CAT), pad, top+px(6), cx - 2 * pad, px(240));
+        place(item(FROM),pad,px(184),cx/2-pad-px(16),px(240));
+        place(item(TO),cx/2+px(16),px(184),cx/2-pad-px(16),px(240));
+        place(item(RESULT),px(25),px(242),cx-px(50),px(43));
         return;
     }
     if mode == Mode::Programmer {
-        place(item(BASES), gap, top, cx - 2 * gap, px(76));
+        place(item(BASES),pad,top,area-gap,px(76));
         top += px(80);
     }
-    let history = px(170);
     let columns = if mode == Mode::Standard { 4 } else { 7 };
-    let area = cx - history - 2 * gap;
-    let (kw, kh) = (area / columns, (cy - top - gap) / 7);
+    let row = (cy-top-pad+gap)/7;
+    let key = |id,x,y,span,n| {
+        let left = x*area/n;
+        place(item(id),pad+left,top+y*row,(x+span)*area/n-left-gap,if y==6 {cy-pad-top-y*row} else {row-gap});
+    };
     for i in 0..4 {
-        place(item(KEY0 + BASE.len() + i as usize), gap + i * (area / 4), top, area / 4 - gap, kh - gap);
+        key(KEY0+BASE.len()+i as usize,i,0,1,4);
     }
     let left = if columns == 4 { 0 } else { 3 };
     for i in 0..24 {
-        place(item(KEY0 + i as usize), gap + (left + i % 4) * kw, top + (i / 4 + 1) * kh, kw - gap, kh - gap);
+        key(KEY0+i as usize,left+i%4,i/4+1,1,columns);
     }
     for i in 0..12 {
-        place(item(EXTRA0 + i as usize), gap + (i % 3) * kw, top + (i / 3 + 1) * kh, kw - gap, kh - gap);
+        let y = i/3;
+        let rows = if mode == Mode::Scientific {5} else {6};
+        let start = top+row+y*rows*row/4;
+        let bottom = top+row+(y+1)*rows*row/4;
+        let left = (i%3)*area/columns;
+        place(item(EXTRA0+i as usize),pad+left,start,(i%3+1)*area/columns-left-gap,bottom-start-gap);
     }
-    place(item(ANGLE), gap, top + 5 * kh, 3 * kw - gap, kh - gap);
-    place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
+    key(ANGLE,0,6,3,columns);
+    if history > 0 {place(item(HISTORY),cx-history+px(10),px(66),history-px(32),cy-px(90));}
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
             MAIN_H.set(h as isize);
-            let e = ctl(h, "EDIT", "", WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, FIELD);
+            let e = ctl(h, "EDIT", "", WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32, 0, FIELD);
             send(e, WM_SETFONT, font(crate::theme::ui_face(), 20) as usize, 1);
-            ctl(h, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_HSCROLL, WS_EX_CLIENTEDGE, HISTORY);
+            let history = ctl(h, "LISTBOX", "", WS_TABSTOP | WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_HSCROLL, 0, HISTORY);
+            send(history,LB_SETITEMHEIGHT,0,px(32) as isize);
             let b = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, 0, BASES);
             send(b, WM_SETFONT, font("Consolas", 11) as usize, 1);
             for (i, k) in BASE.iter().chain(&MEMORY).enumerate() {
-                let b = ctl(h, "BUTTON", k, WS_TABSTOP, 0, KEY0 + i);
-                set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT } else { 0 });
+                let symbol = match *k { "*" => "×", "/" => "÷", "-" => "−", "sqrt" => "√", "^" => "xʸ", other => other };
+                let b = ctl(h, "BUTTON", symbol, WS_TABSTOP, 0, KEY0 + i);
+                set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT }
+                    else if i >= 8 && i%4 != 3 { KIND_NUMBER } else { KIND_OPERATOR });
             }
             store(Num::default());
-            for i in 0..12 { ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i); }
-            ctl(h, "BUTTON", "DEG", WS_TABSTOP, 0, ANGLE);
+            for i in 0..12 { set_kind(ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i),KIND_OPERATOR); }
+            set_kind(ctl(h, "BUTTON", "DEG", WS_TABSTOP, 0, ANGLE),KIND_OPERATOR);
             let cat = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, CAT);
+            console::filter(cat);
             for (name, _) in categories() {
                 send(cat, CB_ADDSTRING, 0, w(name).as_ptr() as isize);
             }
             send(cat, CB_SETCURSEL, 0, 0);
             for id in [FROM, TO] {
-                ctl(h, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, id);
+                console::filter(ctl(h, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, id));
             }
-            let r = ctl(h, "EDIT", "", (ES_RIGHT | ES_READONLY) as u32, WS_EX_CLIENTEDGE, RESULT);
+            let r = ctl(h, "EDIT", "", (ES_RIGHT | ES_READONLY) as u32, 0, RESULT);
             send(r, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
             fill_units();
             menu(h, &[(t!("Режим", "Mode", ja: "モード", pt: "Modo", zh: "模式", cs: "Režim", ko: "모드", tw: "模式", uk: "Режим", ar: "الوضع", es: "Modo", fr: "Mode", de: "Modus", tr: "Mod", pl: "Tryb"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", ja: "標準\tCtrl+1", pt: "Padrão\tCtrl+1", zh: "标准\tCtrl+1", cs: "Standardní\tCtrl+1", ko: "표준\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", ar: "القياسي\tCtrl+1", es: "Estándar\tCtrl+1", fr: "Standard\tCtrl+1", de: "Standard\tStrg+1", tr: "Standart\tCtrl+1", pl: "Standardowy\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", ja: "関数電卓\tCtrl+2", pt: "Científica\tCtrl+2", zh: "科学\tCtrl+2", cs: "Vědecká\tCtrl+2", ko: "공학용\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", ar: "العلمي\tCtrl+2", es: "Científica\tCtrl+2", fr: "Scientifique\tCtrl+2", de: "Wissenschaftlich\tStrg+2", tr: "Bilimsel\tCtrl+2", pl: "Naukowy\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", ja: "プログラマー\tCtrl+3", pt: "Programador\tCtrl+3", zh: "程序员\tCtrl+3", cs: "Programátorská\tCtrl+3", ko: "프로그래머\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", ar: "المبرمج\tCtrl+3", es: "Programador\tCtrl+3", fr: "Programmeur\tCtrl+3", de: "Programmierer\tStrg+3", tr: "Programcı\tCtrl+3", pl: "Programisty\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", ja: "単位変換\tCtrl+4", pt: "Conversor\tCtrl+4", zh: "单位换算\tCtrl+4", cs: "Převodník\tCtrl+4", ko: "변환기\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", ar: "المحوّل\tCtrl+4", es: "Conversor\tCtrl+4", fr: "Convertisseur\tCtrl+4", de: "Umrechner\tStrg+4", tr: "Dönüştürücü\tCtrl+4", pl: "Konwerter\tCtrl+4"))]),
                 (t!("Журнал", "History", ja: "履歴", pt: "Histórico", zh: "历史记录", tw: "歷程記錄", ko: "기록", uk: "Журнал", cs: "Historie", es: "Historial", fr: "Historique", de: "Verlauf", tr: "Geçmiş", pl: "Historia"), &[
                     (history::COPY, t!("Копировать результат", "Copy result", ja: "結果をコピー", pt: "Copiar resultado", zh: "复制结果", tw: "複製結果", ko: "결과 복사", uk: "Копіювати результат", cs: "Kopírovat výsledek", es: "Copiar resultado", fr: "Copier le résultat", de: "Ergebnis kopieren", tr: "Sonucu kopyala", pl: "Kopiuj wynik")),
                     (history::CLEAR, t!("Очистить журнал", "Clear history", ja: "履歴を消去", pt: "Limpar histórico", zh: "清除历史记录", tw: "清除歷程記錄", ko: "기록 지우기", uk: "Очистити журнал", cs: "Vymazat historii", es: "Borrar historial", fr: "Effacer l’historique", de: "Verlauf löschen", tr: "Geçmişi temizle", pl: "Wyczyść historię"))])]);
+            console::frame_controls(h,&[]);
+            tools::button(h,tools::FIRST,t!("Режим","Mode"));
+            tools::button(h,tools::SECOND,t!("Журнал","History"));
         }
         WM_SIZE => layout(h),
+        WM_PAINT => paint(h),
+        WM_GETMINMAXINFO => {
+            let (width,height) = match MODE.get() {
+                Mode::Converter => (360,345), Mode::Standard => (336,468),
+                Mode::Scientific => (480,468), Mode::Programmer => (480,548)
+            };
+            unsafe { (*(lp as *mut MINMAXINFO)).ptMinTrackSize = POINT{x:px(width),y:px(height)}; }
+        }
+        WM_COMMAND if tools::handle(h,wp,lp,0) => {}
         WM_SETFOCUS => unsafe { SetFocus(item(FIELD)); },
         WM_CONTEXTMENU if wp as HWND == item(HISTORY) => history::menu(h, lp),
         WM_COMMAND => {
@@ -282,6 +357,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
         }
         WM_DESTROY => {
+            console::detach(h);
             super::last::keep(MODE.get());
             unsafe { PostQuitMessage(0) };
         }

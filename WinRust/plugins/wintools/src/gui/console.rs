@@ -19,7 +19,15 @@ fn severity(dc: HDC, at: RECT, level: usize) {
     draw::glyph(dc, symbol, at, color, 12);
 }
 
-pub fn report(lp: LPARAM, device_icons: Option<HIMAGELIST>) -> LRESULT {
+#[derive(Clone,Copy)]
+pub enum Report {
+    Devices(HIMAGELIST),
+    Events,
+    Registry,
+    Disks,
+}
+
+pub fn report(lp: LPARAM, kind: Report) -> LRESULT {
     let c = unsafe { &*(lp as *const NMCUSTOMDRAW) };
     let list = c.hdr.hwndFrom;
     let p = pal();
@@ -62,12 +70,13 @@ pub fn report(lp: LPARAM, device_icons: Option<HIMAGELIST>) -> LRESULT {
     send(list,LVM_GETITEMW,0,&mut item as *mut _ as isize);
     let mut x = c.rc.left;
     let font = draw::Font::new("Segoe UI",10,400);
-    for column in 0..if device_icons.is_some() {2} else {4} {
+    let columns = match kind {Report::Devices(_) => 2, Report::Events => 4, Report::Registry => 3, Report::Disks => 6};
+    for column in 0..columns {
         let next = x + send(list,LVM_GETCOLUMNWIDTH,column,0) as i32;
         let mut cell = rect(x+px(7),r.top,next-px(5),r.bottom);
         if column == 0 && next-x >= px(32) {
             let slot = RECT{ right:cell.left+px(20), ..cell };
-            if let Some(images) = device_icons {
+            if let Report::Devices(images) = kind {
                 if images != 0 {
                     let (mut cx,mut cy) = (0,0);
                     unsafe {
@@ -75,7 +84,12 @@ pub fn report(lp: LPARAM, device_icons: Option<HIMAGELIST>) -> LRESULT {
                         ImageList_Draw(images,item.iImage,dc,(slot.left+slot.right-cx)/2,(slot.top+slot.bottom-cy)/2,ILD_TRANSPARENT);
                     }
                 }
-            } else { severity(dc,slot,item.iImage as usize); }
+            } else if matches!(kind,Report::Events) {
+                severity(dc,slot,item.iImage as usize);
+            } else {
+                let glyph = if matches!(kind,Report::Registry) { "\u{E8A1}" } else { "\u{EDA2}" };
+                draw::glyph(dc,glyph,slot,p.accent,11);
+            }
             cell.left += px(28);
         }
         let mut buf = [0u16;512];
@@ -88,7 +102,7 @@ pub fn report(lp: LPARAM, device_icons: Option<HIMAGELIST>) -> LRESULT {
         }
         x = next;
     }
-    if device_icons.is_some() && width-x >= px(16) {
+    if matches!(kind,Report::Devices(_)) && width-x >= px(16) {
         draw::glyph(dc,"\u{E76C}",rect(x,r.top,width,r.bottom),p.dim,9);
     }
     CDRF_SKIPDEFAULT as _
@@ -127,7 +141,7 @@ pub fn actions(h: HWND) -> HMENU {
     unsafe { GetPropW(h, MENU) as HMENU }
 }
 
-pub fn attach(h: HWND, content: &[HWND]) {
+pub fn frame_controls(h: HWND, content: &[HWND]) {
     unsafe {
         let bar = GetMenu(h);
         if !bar.is_null() && SetPropW(h, MENU, bar as _) != 0 && SetMenu(h, null_mut()) == 0 {
@@ -139,6 +153,10 @@ pub fn attach(h: HWND, content: &[HWND]) {
             SetWindowPos(item, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
     }
+}
+
+pub fn attach(h: HWND, content: &[HWND]) {
+    frame_controls(h,content);
     for (id, label) in [(REFRESH, t!("Обновить", "Refresh")), (ACTIONS, t!("Действия", "Actions"))] {
         let b = ctl(h, "BUTTON", label, WS_TABSTOP, 0, id as usize);
         set_kind(b, KIND_COMMAND);

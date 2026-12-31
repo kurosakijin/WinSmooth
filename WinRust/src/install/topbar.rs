@@ -174,24 +174,14 @@ fn unblock_start() {
 // Some debloat tools leave only the URL Protocol marker behind. Never take over a working association.
 fn game_protocols(exe: &Path, install: bool) {
     use winrust_common::reg;
-    let packages = r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
-    if install && reg::subkeys(packages).iter().any(|s| s.starts_with("Microsoft.XboxGamingOverlay_")) { return; }
+    soft("Game Bar", winrust_common::game_links::sync(exe,install).map_err(|e| std::io::Error::from_raw_os_error(e as i32).to_string()));
+    if install { return; }
+    // Restore the journal created by installers prior to the dedicated Game Bar registration.
     for (scheme, action) in [("ms-gamingoverlay", "--game-session"), ("ms-gamebar", "--gaming")] {
         let key = format!(r"HKCU\Software\Classes\{scheme}");
         let open = format!(r"{key}\shell\open\command");
         let cmd = format!("\"{}\" {action}", exe.display());
-        if install {
-            let choice = format!(r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice");
-            if !reg::exists(&key, Some("URL Protocol")) || reg::exists(&choice, None)
-                || reg::exists(&format!(r"HKLM\Software\Classes\{scheme}"), None)
-                || !reg::subkeys(&key).is_empty() || reg::values(&key).len() != 1 { continue; }
-            soft(scheme, Journal::open(scheme, Vec::new).and_then(|j| {
-                if reg_get(&open, "")?.is_some() { return Ok(()); }
-                // The journal supports named values. Record ownership of the absent command before adding it.
-                j.set_reg(&open, "WinSmoothOwner", "REG_SZ", &cmd)?;
-                reg_add_str(&open, "", &cmd)
-            }));
-        } else if reg::get_text(&open, "WinSmoothOwner").as_deref() == Some(&cmd) {
+        if reg::get_text(&open, "WinSmoothOwner").as_deref() == Some(&cmd) {
             soft(scheme, Journal::open(scheme, Vec::new).and_then(|j| {
                 if reg::get_text(&open, "").as_deref() == Some(&cmd) { reg_del_val(&open, "")?; }
                 j.give_back()?;

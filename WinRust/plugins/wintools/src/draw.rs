@@ -33,15 +33,7 @@ pub fn fill(dc: HDC, r: &RECT, colour: u32) {
 /// A rounded rectangle; `radius` is the corner's diameter, as RoundRect takes it.
 pub fn round(dc: HDC, r: &RECT, radius: i32, back: u32, border: Option<u32>) {
     let radius = winrust_common::style::style().corner_diameter(radius, r.right - r.left, r.bottom - r.top);
-    unsafe {
-        let (pen, brush) = (CreatePen(PS_SOLID, 1, border.unwrap_or(back)), CreateSolidBrush(back));
-        let (op, ob) = (SelectObject(dc, pen), SelectObject(dc, brush));
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(pen);
-        DeleteObject(brush);
-    }
+    unsafe { winrust_common::dialog::control_face(dc, *r, radius / 2, back, border.unwrap_or(back)); }
 }
 
 pub fn text(dc: HDC, s: &str, r: RECT, colour: u32, f: &Font, format: u32) {

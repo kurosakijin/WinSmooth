@@ -82,14 +82,8 @@ pub(super) fn run(monitor: isize) -> i32 {
 mod mac {
     use super::*;
     pub(super) unsafe fn fill_round(dc: HDC, x: f32, y: f32, w: f32, h: f32, rad: f32, c: u32, _: f32) {
-        let brush = CreateSolidBrush(c);
-        let old = SelectObject(dc, brush);
-        let pen = SelectObject(dc, GetStockObject(NULL_PEN));
-        let d = (rad * 2.0) as i32;
-        RoundRect(dc, x as _, y as _, (x+w) as _, (y+h) as _, d, d);
-        SelectObject(dc, pen);
-        SelectObject(dc, old);
-        DeleteObject(brush);
+        let r = windows_sys::Win32::Foundation::RECT {left:x as _,top:y as _,right:(x+w) as _,bottom:(y+h) as _};
+        winrust_common::dialog::control_face(dc,r,rad.round() as i32,c,c);
     }
 }
 

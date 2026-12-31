@@ -150,15 +150,7 @@ fn hint(i: usize) -> String {
 
 fn round(dc: HDC, r: RECT, radius: i32, back: u32, border: u32) {
     let radius = style().corner_diameter(radius, r.right - r.left, r.bottom - r.top);
-    unsafe {
-        let (pen, brush) = (CreatePen(PS_SOLID, 1, border), CreateSolidBrush(back));
-        let (op, ob) = (SelectObject(dc, pen as _), SelectObject(dc, brush as _));
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(pen as _);
-        DeleteObject(brush as _);
-    }
+    unsafe { winrust_common::dialog::control_face(dc, r, radius / 2, back, border); }
 }
 
 fn text(dc: HDC, s: &str, mut r: RECT, colour: u32, font: HFONT) {

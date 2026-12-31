@@ -50,6 +50,12 @@ impl<'a> G<'a> {
     pub fn round(&self, r: R, radius: i32, fill: Option<Rgb>, border: Option<Rgb>) {
         let corner = winrust_common::style::style().corner_diameter(radius * 2, r.w(), r.h()) / 2;
         unsafe {
+            if let Some(c) = fill {
+                let rc = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
+                winrust_common::dialog::control_face(self.dc as _, rc, corner, c.c(), border.unwrap_or(c).c());
+                winrust_common::style::finish(self.dc as _, rc, c.c(), radius * 2);
+                return;
+            }
             let brush: HBRUSH = match fill {
                 Some(c) => CreateSolidBrush(c.c()),
                 None => GetStockObject(NULL_BRUSH as i32) as HBRUSH,
@@ -67,10 +73,6 @@ impl<'a> G<'a> {
             }
             if border.is_some() {
                 DeleteObject(pen as HGDIOBJ);
-            }
-            if let Some(c) = fill {
-                let rc = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
-                winrust_common::style::finish(self.dc as _, rc, c.c(), radius * 2);
             }
         }
     }

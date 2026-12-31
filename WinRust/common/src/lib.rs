@@ -13,6 +13,7 @@ pub mod adaptive_brightness;
 pub mod audio;
 pub mod apps;
 pub mod assoc;
+pub mod game_links;
 pub mod media_formats;
 #[cfg(feature = "media-library")]
 pub mod media_library;

@@ -24,6 +24,14 @@ pub(super) fn left(cx: i32) -> i32 {
 /// The mouse on the window itself: between the two controls that is the line. false: not ours.
 pub(super) fn mouse(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> bool {
     let (x, cx) = (crate::draw::point(lp).0, client(h).0);
+    if matches!(msg, WM_SETCURSOR | WM_LBUTTONDOWN) {
+        let mut at = POINT::default();
+        if unsafe { GetCursorPos(&mut at) } == 0 || unsafe { windows_sys::Win32::Graphics::Gdi::ScreenToClient(h, &mut at) } == 0 {
+            return false;
+        }
+        let [a,b] = super::panes(cx,client(h).1);
+        if at.x < a.right || at.x > b.left || at.y < a.top || at.y >= a.bottom { return false; }
+    }
     unsafe {
         match msg {
             WM_SETCURSOR if wp as HWND == h && (lp & 0xffff) as u32 == HTCLIENT => _ = SetCursor(LoadCursorW(null_mut(), IDC_SIZEWE)),

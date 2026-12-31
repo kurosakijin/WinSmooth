@@ -158,7 +158,7 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
     if class == "edit" || class == "listbox" {
         unsafe { SetWindowSubclass(h, Some(edge_proc), 2, 0) };
     }
-    if many || matches!(class.as_str(), "listbox" | "syslistview32" | "systreeview32" | "richedit50w") {
+    if many || matches!(class.as_str(), "listbox" | "syslistview32" | "systreeview32" | "richedit50w" | "wintools-diskmap") {
         unsafe { SetWindowSubclass(h, Some(scroll::scroll_proc), 3, 0) };
     }
     match class.as_str() {

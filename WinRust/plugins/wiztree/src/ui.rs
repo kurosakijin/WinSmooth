@@ -105,13 +105,7 @@ unsafe fn paint(hwnd: HWND) {
             let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
             let rounded = |r: RECT, radius: i32, face| {
                 if r.right <= r.left || r.bottom <= r.top { return; }
-                let brush = CreateSolidBrush(face);
-                let ob = SelectObject(mem, brush);
-                let pen = SelectObject(mem, GetStockObject(NULL_PEN));
-                RoundRect(mem, r.left, r.top, r.right, r.bottom, p(radius * 2), p(radius * 2));
-                SelectObject(mem, pen);
-                SelectObject(mem, ob);
-                DeleteObject(brush);
+                winrust_common::dialog::control_face(mem, r, p(radius), face, face);
             };
             let font = |px, weight, name: &str| CreateFontW(-p(px), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(name).as_ptr());
             let icons = font(16, 400, "Segoe Fluent Icons");
@@ -199,15 +193,8 @@ unsafe fn paint(hwnd: HWND) {
                     let inner = RECT { left: c.left + 1, top: c.top + 1, right: c.right - 1, bottom: c.bottom - 1 };
                     let face = winrust_common::style::mix(tint, rgb(24, 21, 44), if a.hot == Some(n) { 0.08 } else { 0.30 });
                     if inner.right - inner.left > 18 && inner.bottom - inner.top > 18 && !winrust_common::style::style().square() {
-                        let brush = CreateSolidBrush(face);
-                        let ob = SelectObject(mem, brush as _);
-                        let op = SelectObject(mem, GetStockObject(DC_PEN));
-                        SetDCPenColor(mem, if a.hot == Some(n) { pal.accent } else { face });
-                        let d = (16.0 * k) as i32;
-                        RoundRect(mem, inner.left, inner.top, inner.right, inner.bottom, d, d);
-                        SelectObject(mem, op);
-                        SelectObject(mem, ob);
-                        DeleteObject(brush as _);
+                        let border = if a.hot == Some(n) { pal.accent } else { face };
+                        winrust_common::dialog::control_face(mem, inner, (8.0 * k).round() as i32, face, border);
                     } else {
                         fill(&inner, face);
                     }

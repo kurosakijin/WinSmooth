@@ -55,6 +55,38 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
     let caption = text(h);
     unsafe { SelectObject(c.hdc, send(h, WM_GETFONT, 0, 0) as HFONT) };
     match kind {
+        KIND_TOOL => {
+            let id = unsafe {GetDlgCtrlID(h)} as usize;
+            let base = p.bg;
+            fill(c.hdc,&c.rc,base);
+            let back = if pressed { p.active } else { mix(base,p.hover,level) };
+            let edge = if c.uItemState & CDIS_FOCUS != 0 {p.accent} else {back};
+            unsafe {winrust_common::dialog::control_face(c.hdc,c.rc,px(5),back,edge);}
+            let mut body = c.rc;
+            if id == tools::FIRST || id == tools::SECOND {
+                body.right -= px(19);
+                draw::glyph(c.hdc,"\u{E70D}",RECT{left:body.right-px(5),right:c.rc.right-px(7),..body},p.dim,8);
+                if c.rc.right >= px(108) {
+                    let glyph = if id == tools::FIRST {"\u{E700}"} else {"\u{E81C}"};
+                    draw::glyph(c.hdc,glyph,RECT{left:px(4),right:px(29),..body},p.text,12);
+                    body.left += px(22);
+                }
+            } else {
+                body.left += px(22);
+                let glyph = if id == tools::FIND {"\u{E721}"} else {"\u{E72C}"};
+                draw::glyph(c.hdc,glyph,RECT{left:px(6),right:px(30),..body},p.text,11);
+            }
+            label(c.hdc,&caption,body,p.text,DT_CENTER|DT_END_ELLIPSIS);
+        }
+        KIND_NUMBER | KIND_OPERATOR => {
+            fill(c.hdc,&c.rc,p.bg);
+            let normal = if kind == KIND_NUMBER {mix(style::card(),p.text,0.07)} else {style::card()};
+            let back = if pressed {p.active} else {mix(normal,p.hover,level)};
+            let edge = if c.uItemState & CDIS_FOCUS != 0 {p.accent} else {p.line};
+            unsafe {winrust_common::dialog::control_face(c.hdc,c.rc,px(5),back,edge);}
+            let font = draw::Font::new("Segoe UI",if kind==KIND_NUMBER {15} else {13},if kind==KIND_NUMBER {600} else {400});
+            draw::text(c.hdc,&caption,c.rc,p.text,&font,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        }
         KIND_COMMAND => {
             let base = draw::card();
             let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
@@ -130,8 +162,14 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
         KIND_ACCENT => {
             fill(c.hdc, &c.rc, p.bg);
             let ink = draw::on(p.accent);
-            draw::round(c.hdc, &c.rc, radius, mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
-            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
+            let color = mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 });
+            if caption == "=" {
+                draw::round(c.hdc, &c.rc, px(10), color, None);
+                draw::text(c.hdc,"=",c.rc,ink,&draw::Font::new("Segoe UI",15,600),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            } else {
+                draw::round(c.hdc, &c.rc, radius, color, None);
+                label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
+            }
         }
         _ => {
             let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };

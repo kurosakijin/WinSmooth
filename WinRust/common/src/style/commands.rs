@@ -105,8 +105,8 @@ pub unsafe fn draw(h: HWND, d: &DRAWITEMSTRUCT, label: &str, radio: bool) {
         FillRect(dc, &RECT { left: r.left + px(10), top: mid, right: r.right - px(10), bottom: mid + 1 }, GetStockObject(DC_BRUSH));
     } else {
         if hot {
-            SetDCBrushColor(dc, p.hover);
-            RoundRect(dc, r.left + px(4), r.top + px(2), r.right - px(4), r.bottom - px(2), px(10), px(10));
+            let item = RECT { left:r.left+px(4), top:r.top+px(2), right:r.right-px(4), bottom:r.bottom-px(2) };
+            crate::dialog::control_face(dc,item,px(5),p.hover,p.hover);
         }
         let (name, key) = label.split_once('\t').unwrap_or((label, ""));
         let glyph = if d.itemState & ODS_CHECKED == 0 { command_icon(key) } else if radio { "\u{EA3B}" } else { "\u{E73E}" };

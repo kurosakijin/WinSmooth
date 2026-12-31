@@ -1,4 +1,4 @@
-use super::{client, ctl, from_w, place, px, send, text, w, window};
+use super::{client, console, ctl, from_w, place, px, send, set_kind, text, w, window, KIND_ACCENT};
 use crate::theme;
 use std::cell::Cell;
 use std::ptr::null_mut;
@@ -70,6 +70,22 @@ thread_local!(static PROMPT: Cell<i32> = const { Cell::new(0) }); // 0 open, 1 O
 
 unsafe extern "system" fn prompt_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_PAINT => {
+            use winrust_common::style;
+            let p = style::pal();
+            crate::draw::paint(h, |dc,r| {
+                crate::draw::fill(dc,&r,p.bg);
+                let input = RECT{left:px(14),right:r.right-px(14),top:px(14),bottom:r.bottom-px(64)};
+                let field = if style::style() == style::Style::Normal {style::card()} else {p.bg};
+                let focused = unsafe {super::GetFocus() == GetDlgItem(h,100)};
+                unsafe {winrust_common::dialog::control_face(dc,input,px(6),field,if focused {p.accent} else {p.line});}
+            });
+            0
+        }
+        WM_COMMAND if wp & 0xffff == 100 && matches!((wp>>16) as u32,EN_SETFOCUS|EN_KILLFOCUS) => {
+            console::redraw(h);
+            0
+        }
         WM_COMMAND if (wp & 0xffff) == IDOK as usize || (wp & 0xffff) == IDCANCEL as usize => {
             PROMPT.set(if (wp & 0xffff) == IDOK as usize { 1 } else { 2 });
             0
@@ -109,7 +125,7 @@ pub fn prompt_lines(owner: HWND, title: &str, initial: &str) -> Option<String> {
 fn prompt_edit(parent: HWND, initial: &str, lines: bool) -> Option<HWND> {
     // not id 1: that is IDOK, and the edit's focus notice would press it
     let many = if lines { WS_VSCROLL | WS_HSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32 } else { 0 };
-    let edit = ctl(parent, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32 | many, WS_EX_CLIENTEDGE, 100);
+    let edit = ctl(parent, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32 | many, 0, 100);
     if edit.is_null() {
         return None;
     }
@@ -127,7 +143,7 @@ fn prompt_edit(parent: HWND, initial: &str, lines: bool) -> Option<HWND> {
 }
 
 fn ask(owner: HWND, title: &str, initial: &str, lines: bool) -> Option<String> {
-    let (width, height) = if lines { (520, 360) } else { (420, 140) };
+    let (width, height) = if lines { (520, 360) } else { (420, 160) };
     let h = window("wintools-prompt", title, width, height, prompt_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
     let Some(edit) = prompt_edit(h, initial, lines) else {
         unsafe { DestroyWindow(h) };
@@ -136,9 +152,10 @@ fn ask(owner: HWND, title: &str, initial: &str, lines: bool) -> Option<String> {
     let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
     let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", ar: "إلغاء الأمر", tw: "取消", uk: "Скасувати", es: "Cancelar", fr: "Annuler", de: "Abbrechen", tr: "İptal", pl: "Anuluj"), WS_TABSTOP, 0, IDCANCEL as usize);
     let (cx, cy) = client(h);
-    place(edit, px(12), px(16), cx - px(24), if lines { cy - px(68) } else { px(24) });
-    place(ok, cx - px(196), cy - px(40), px(90), px(28));
-    place(no, cx - px(100), cy - px(40), px(90), px(28));
+    set_kind(ok,KIND_ACCENT);
+    place(edit, px(24), px(24), cx - px(48), cy-px(98));
+    place(ok, cx - px(218), cy - px(48), px(98), px(34));
+    place(no, cx - px(112), cy - px(48), px(98), px(34));
     theme::attach(h);
     PROMPT.set(0);
     unsafe {

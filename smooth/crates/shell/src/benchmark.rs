@@ -37,7 +37,7 @@ impl Gpu {
             let (mut bytes, mut n) = (0, 0);
             let unit = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
             for _ in 0..3 {
-                let dst = (!self.buffer.is_empty()).then(|| self.buffer.as_mut_ptr());
+                let dst = (!self.buffer.is_empty()).then_some(self.buffer.as_mut_ptr());
                 bytes = bytes.max((self.buffer.len() * unit) as u32);
                 let result = PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut n, dst);
                 if result == PDH_MORE_DATA && (1..=16_777_216).contains(&bytes) {

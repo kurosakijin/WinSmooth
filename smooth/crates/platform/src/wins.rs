@@ -531,7 +531,7 @@ fn snapshot(dc: HDC, r: RECT, path: &std::path::Path) -> Option<()> {
         let pixels = copied.ok().and_then(|_| crate::image::from_hbitmap(bitmap));
         let _ = DeleteObject(bitmap.into());
         let mut pixels = pixels?;
-        for pixel in pixels.bgra.chunks_exact_mut(4) { pixel[3] = 255; }
+        for pixel in pixels.bgra.as_chunks_mut::<4>().0 { pixel[3] = 255; }
         crate::image::save_png(path, &pixels).ok()
     }
 }

@@ -117,6 +117,14 @@ fn run(trial: bool, winrust: bool) {
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
     if !trial {
+        if winrust {
+            util::thread("game-links", || {
+                let installed = std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"topbar\smooth.exe");
+                if std::env::current_exe().is_ok_and(|exe| exe == installed) {
+                    let _ = winrust_common::game_links::sync(&installed,true);
+                }
+            });
+        }
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
