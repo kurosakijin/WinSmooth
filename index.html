@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#060919">
+  <title>WinSmooth — A modular Rust desktop for Windows 11</title>
+  <meta name="description" content="Explore WinSmooth’s floating taskbar, file manager, game capture and desktop tools. Install the full Rust shell for Windows 11 x64 or choose individual apps.">
+  <link rel="canonical" href="https://kurosakijin.github.io/WinSmooth/">
+  <meta property="og:title" content="WinSmooth — Windows, but smoother.">
+  <meta property="og:description" content="A modular desktop for Windows 11, built in Rust. Explore the apps and download the latest release.">
+  <meta property="og:url" content="https://kurosakijin.github.io/WinSmooth/">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://kurosakijin.github.io/WinSmooth/assets/preview.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/bloom.webp" as="image">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#apps">Skip to apps</a>
+  <main>
+    <div class="desktop" id="overview">
+      <header>
+        <div class="wrap top">
+          <a class="brand" href="#overview"><img src="assets/mark.svg" alt="" width="36" height="36">WinSmooth</a>
+          <nav aria-label="Main" id="navigation">
+            <a href="#overview" aria-current="location">Overview</a>
+            <a href="#apps">Apps</a>
+            <a href="#install">Installation</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <div class="links">
+            <a class="git" href="https://github.com/kurosakijin/WinSmooth" aria-label="WinSmooth on GitHub"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#github"/></svg> <span>GitHub</span> <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#external"/></svg></a>
+            <a class="support" href="https://ko-fi.com/a4_asheparte"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#coffee"/></svg> Support</a>
+          </div>
+          <button class="menu" aria-expanded="false" aria-controls="navigation" aria-label="Toggle navigation"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#menu"/></svg> <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#close"/></svg></button>
+        </div>
+      </header>
+      <section class="wrap hero" aria-labelledby="title">
+        <div class="copy">
+          <a class="release" href="https://github.com/kurosakijin/WinSmooth/releases/latest"><span class="live"></span><span data-version>v1.0.2</span><span class="release-label">Latest release</span><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#next"/></svg></a>
+          <h1 id="title">Windows,<br>but <span>smoother.</span></h1>
+          <p>A modular desktop for Windows 11, built in Rust. Install the full shell or pick just the apps you want.</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/kurosakijin/WinSmooth/releases/latest/download/WinSmooth.exe"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#windows"/></svg> Download WinSmooth</a>
+            <a class="button secondary" href="#apps">Explore apps <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#down"/></svg></a>
+          </div>
+          <div class="details"><span>Windows 11 x64</span><span data-size>155 MB</span><a href="https://github.com/kurosakijin/WinSmooth/blob/main/LICENSE">Free &amp; open source</a></div>
+        </div>
+      </section>
+      <section class="bar-area" aria-label="Interactive taskbar preview">
+        <div class="bar">
+          <div class="vitals">
+            <button class="glass" aria-label="CPU activity" data-open="widget-cpu"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#cpu"/></svg> <span>41%</span>
+              <svg viewBox="0 0 66 26" class="spark" aria-hidden="true"><path d="M1 16 5 15 8 17 12 13 15 14 18 14 21 6 24 20 27 13 32 16 37 14 41 16 46 11 50 12 53 17 57 15 60 8 64 13"/></svg>
+            </button>
+            <button class="glass" aria-label="Network activity" data-open="widget-network"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#transfer"/></svg> <span>1 MB/s</span>
+              <svg viewBox="0 0 66 26" class="spark" aria-hidden="true"><path d="M1 17 6 12 9 13 12 11 15 16 18 15 22 16 25 12 28 12 31 14 35 6 37 10 40 9 43 14 48 10 52 11 55 15 58 12 62 14 65 9"/></svg>
+            </button>
+          </div>
+          <div class="dock glass">
+            <button type="button" aria-label="Start" data-open="start"><svg aria-hidden="true"><use href="assets/apps.svg#start"/></svg></button>
+            <button type="button" aria-label="Search" id="dock-search"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#search"/></svg></button>
+            <button type="button" aria-label="Explorer" data-open="explorer"><svg aria-hidden="true"><use href="assets/apps.svg#explorer"/></svg></button>
+            <button type="button" aria-label="Photo Viewer" data-open="photos-gallery"><svg aria-hidden="true"><use href="assets/apps.svg#photos"/></svg></button>
+            <button type="button" aria-label="Notepad" data-open="notepad"><svg aria-hidden="true"><use href="assets/apps.svg#notepad"/></svg></button>
+            <button type="button" aria-label="Player" data-open="media-app"><svg aria-hidden="true"><use href="assets/apps.svg#media"/></svg></button>
+            <button type="button" aria-label="Task Manager" data-open="task-manager"><svg aria-hidden="true"><use href="assets/apps.svg#tasks"/></svg></button>
+            <button type="button" aria-label="Settings" data-open="defaults"><svg aria-hidden="true"><use href="assets/apps.svg#settings"/></svg></button>
+          </div>
+          <div class="tray glass">
+            <button aria-label="Quick Settings" data-open="tray-quick"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#wifi"/></svg> <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#sound"/></svg> <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#battery"/></svg></button>
+            <button aria-label="Calendar" data-open="month"><time>9:41 AM</time></button>
+            <button aria-label="Notifications" data-open="notes"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#bell"/></svg></button>
+          </div>
+        </div>
+        <div class="hint"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#pointer"/></svg> Try the taskbar</div>
+      </section>
+    </div>
+
+    <section id="apps" class="wrap section" aria-labelledby="app-title">
+      <div class="section-top">
+        <h2 id="app-title">Apps &amp; features</h2>
+        <label class="search"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#search"/></svg> <input id="query" type="search" placeholder="Search apps" aria-label="Search all apps and features" autocomplete="off"><kbd>/</kbd></label>
+      </div>
+      <div id="categories" role="group" aria-label="Feature categories"></div>
+      <div id="gallery"></div>
+      <span class="sr" role="status" id="results"></span>
+      <div id="empty" hidden><p>No matching apps or features.</p><button class="button secondary" id="reset">Clear search</button></div>
+      <button id="show-all" class="button secondary" hidden>Show all apps &amp; features <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#down"/></svg></button>
+      <noscript><a href="https://github.com/kurosakijin/WinSmooth#feature-gallery">See the full gallery on GitHub</a></noscript>
+    </section>
+    <section class="install section" id="install" aria-labelledby="install-title">
+      <div class="wrap install-layout">
+        <div>
+          <h2 id="install-title">Installation</h2>
+          <ol>
+            <li><h3>Save your work</h3><p>Keep a copy of WinSmooth.exe on your PC. Run it on Windows 11 x64 and approve the administrator prompt.</p></li>
+            <li><h3>Choose your setup</h3><p>Start with <strong>File manager</strong> to keep your existing desktop. For the full shell, choose <strong>Explorer replacement</strong> and <strong>Smooth taskbar</strong> together.</p></li>
+            <li><h3>Review and apply</h3><p>Point to a component to see what it changes. Apply your selection and follow any prompt to sign in again or restart.</p></li>
+          </ol>
+          <a class="button primary" href="https://github.com/kurosakijin/WinSmooth/releases/latest/download/WinSmooth.exe"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#windows"/></svg> Download WinSmooth</a>
+        </div>
+        <button class="setup-image" data-open="setup" aria-label="Enlarge installer screenshot"><img alt="Component choices in WinSmooth setup" width="996" height="703" src="screens/setup.png" loading="lazy"><span><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#expand"/></svg></span></button>
+        <aside><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#shield"/></svg><div><h3>Before changing system components</h3><p>File search disables Windows Search, which may affect Outlook. Task Manager and selected WinTools redirect commands system-wide. The shell changes InventorySvc and service grouping. Background reduction changes services and policies.</p><p>Back up first. Uninstalling WinSmooth cannot restore packages deleted by <strong>Remove apps</strong> or files deleted during cleanup.</p></div></aside>
+      </div>
+    </section>
+    <section class="wrap section faq" id="faq" aria-labelledby="faq-title">
+      <div><h2 id="faq-title">FAQ</h2><a class="inline" href="https://github.com/kurosakijin/WinSmooth/issues">Report an issue <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#external"/></svg></a></div>
+      <div>
+        <details><summary>Can I keep the Windows desktop? <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#plus"/></svg></summary><p>Yes. Choose individual apps in setup and leave Explorer replacement off. If you choose the full shell, WinSmooth handles Start, folders and window switching with explorer.exe stopped. The Windows system file stays intact.</p></details>
+        <details><summary>How do automatic updates work? <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#plus"/></svg></summary><p>When enabled, Windows Task Scheduler runs the updater every hour, even with Windows Explorer closed. Choose automatic installation or notifications. The updater checks the signed release manifest and installer hash before applying a download.</p></details>
+        <details><summary>How can I go back to Windows Explorer? <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#plus"/></svg></summary><p>Open setup and choose Remove WinSmooth. If the desktop is unavailable, press Ctrl + Shift + Esc, select Run new task and enter the full path to the installer. <button data-open="recovery" class="inline">WinSmooth Recovery <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#expand"/></svg></button> also provides access to files and setup.</p></details>
+        <details><summary>Is WinSmooth free to use? <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#plus"/></svg></summary><p>Yes. WinSmooth is an independent open-source project distributed under <a href="https://github.com/kurosakijin/WinSmooth/blob/main/LICENSE">GPL v3</a>. You can <a href="https://github.com/kurosakijin/WinSmooth">inspect the source</a> or support development on <a href="https://ko-fi.com/a4_asheparte">Ko-fi</a>.</p></details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <div class="foot-links">
+        <a class="brand" href="#overview"><img src="assets/mark.svg" alt="" width="36" height="36">WinSmooth</a>
+        <a href="https://github.com/kurosakijin/WinSmooth/releases">Releases <svg class="icon" aria-hidden="true"><use href="assets/ui.svg#external"/></svg></a>
+        <a href="https://github.com/kurosakijin/WinSmooth#credits">Credits</a>
+        <a href="https://github.com/kurosakijin/WinSmooth/blob/main/LICENSE">License</a>
+        <a class="support" href="https://ko-fi.com/a4_asheparte"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#coffee"/></svg> Buy me a coffee</a>
+        <a class="back" href="#overview" aria-label="Back to top"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#up"/></svg></a>
+      </div>
+      <p>Maintained by <a href="https://github.com/kurosakijin">kurosakijin</a>. Built on <a href="https://github.com/HuhDept/WinRust">WinRust</a> and <a href="https://github.com/fursonek/smooth">Smooth</a>, with apps adapted from <a href="https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop">Stream Tube Desktop</a> and <a href="https://github.com/htmnsrc/SysCleanX">SysCleanX</a>.</p>
+      <p>WinSmooth is independent of Microsoft. Windows is a trademark of Microsoft Corporation.</p>
+    </div>
+  </footer>
+  <dialog id="preview" aria-labelledby="preview-title" aria-describedby="caption">
+    <div class="viewer-top"><h3 id="preview-title"></h3><button id="previous" aria-label="Previous screenshot"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#prev"/></svg></button><span id="position"></span><button id="next" aria-label="Next screenshot"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#next"/></svg></button><button id="close" autofocus aria-label="Close preview"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#close"/></svg></button></div>
+    <div class="viewer-art"><img id="full" alt=""></div>
+    <div class="viewer-info"><p id="caption"></p><a id="original" target="_blank" rel="noopener" aria-label="Open full-size screenshot in new tab"><svg class="icon" aria-hidden="true"><use href="assets/ui.svg#expand"/></svg></a></div>
+  </dialog>
+</body>
+</html>

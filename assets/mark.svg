@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="ice" x2=".85" y2="1">
+      <stop stop-color="#92f7ff"/><stop offset=".46" stop-color="#44c7ff"/><stop offset="1" stop-color="#2872ff"/>
+    </linearGradient>
+    <linearGradient id="sea" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#6cdfff"/><stop offset=".55" stop-color="#4d94ff"/><stop offset="1" stop-color="#5353fc"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".8" y2=".8">
+      <stop stop-color="#4296ff"/><stop offset="1" stop-color="#6543ff"/>
+    </linearGradient>
+    <linearGradient id="lilac" x1=".9" y1="0" x2=".4" y2=".95">
+      <stop stop-color="#bdadff"/><stop offset=".65" stop-color="#8973ff"/><stop offset="1" stop-color="#5c3bff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="M2 11a8 8 0 0 1 8-8h12v12a8 8 0 0 1-8 8H2z"/>
+  <path fill="url(#sea)" d="M25 11a8 8 0 0 1 8-8h13v12a8 8 0 0 1-8 8H25z"/>
+  <path fill="url(#blue)" d="M2 34a8 8 0 0 1 8-8h12v12a8 8 0 0 1-8 8H2z"/>
+  <path fill="url(#lilac)" d="M25 34a8 8 0 0 1 8-8h13v12a8 8 0 0 1-8 8H25z"/>
+</svg>
