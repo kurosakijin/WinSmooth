@@ -111,6 +111,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             ui::checks::load();
             load_show_hidden();
             viewmode::load_suffix();
+            viewmode::options::load_search();
             ST.with_borrow_mut(|st| { st.himl = himl; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name", pl: "Nazwa"), ui::sc(360));
@@ -214,6 +215,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 unsafe { InvalidateRect(tab, ptr::null(), 0); }
             }
             26 => details::toggle(h), // the toolbar's details pane button
+            31 if !desk() => viewmode::options::show(h),
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last

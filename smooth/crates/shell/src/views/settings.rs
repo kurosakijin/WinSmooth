@@ -252,8 +252,29 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            l.section("Start button");
+            let icons = l.a.cut_top(76.0);
+            if !l.dry {
+                let ui = &mut l.ui;
+                let w = icons.w / 5.0;
+                for (i, (&style, label)) in StartIcon::ALL.iter().zip(["Smooth", "Windows 11", "Windows 10", "Windows 8", "Custom"]).enumerate() {
+                    let tile = rect(icons.x + i as f32 * w, icons.y, w, icons.h).inset(3.0, 3.0);
+                    let selected = style == cfg.bar.start_icon;
+                    let browse = style == StartIcon::Custom && !cfg.bar.icons.contains_key(crate::icons::START);
+                    ui.p.fill(tile, 8.0, if selected { ui.c.accent.alpha(0.18) } else { ui.c.card });
+                    let icon = rect(tile.cx()-12.0, tile.y+10.0, 24.0, 24.0);
+                    if browse { ui.p.icon(g::ADD, icon, 17.0, ui.c.dim); }
+                    else { draw_sprite(ui.p, &ui.c, &super::bar::start_icon(st, style), icon); }
+                    ui.center(label, rect(tile.x, tile.y+38.0, tile.w, 22.0), 12.0, if selected { 600 } else { 400 }, ui.c.text);
+                    if selected { ui.p.fill(rect(tile.cx()-10.0, tile.bottom()-4.0,20.0,3.0), 1.5, ui.c.accent); }
+                    let act = if browse { Act::ChooseIcon(crate::icons::START.into()) } else { Act::Set(Rc::new(move |c| c.bar.start_icon = style)) };
+                    ui.spot(tile, label, 8.0, act);
+                }
+            }
+            l.button("Custom image", "Single image or a 3-frame strip (normal, hover, pressed)", "Browse…", Act::ChooseIcon(crate::icons::START.into()));
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.toggle("Lock the taskbar", "Unlock to drag the bar to the top or bottom of the screen", cfg.bar.locked, |c| c.bar.locked ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 for (i, screen) in st.displays.iter().enumerate().filter(|(_, s)| !s.primary) {
@@ -332,7 +353,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Alerts => {
             l.section(tr("Notifications"));
-            l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+            l.toggle(tr("Do not disturb"), "Keep new alerts in Notifications", cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
@@ -351,7 +372,9 @@ fn rows(l: &mut List, p: Page) {
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            if crate::update::paired() {
+                l.toggle("Also show Windows banners", "For apps shown in WinSmooth. System and security alerts stay on.", cfg.alerts.windows_banners, |c| c.alerts.windows_banners ^= true);
+            }
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -514,7 +537,6 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
             }
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
-            l.button(tr("Quit"), if crate::update::paired() { "Close the taskbar" } else { tr("The Windows taskbar comes back at once") }, tr("Quit"), Act::Quit);
         }
     }
 }

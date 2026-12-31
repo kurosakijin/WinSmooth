@@ -46,7 +46,7 @@ pub struct Cargo {
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
+    if st.cfg.bar.floating_panels || matches!(w, What::Calendar | What::Notifications | What::Media) {
         None
     } else {
         panel_owner(w)
@@ -56,8 +56,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Home | What::Media | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Quick(_) | What::Calendar | What::Notifications => Some(Island::Status),
         _ => None,
     }
 }
@@ -116,6 +116,7 @@ pub struct Shown {
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
+    pub drag_edge: Option<Edge>,
     pub cargo: Option<Cargo>,
 }
 
@@ -343,7 +344,11 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
-        let bottom = st.cfg.bar.edge == Edge::Bottom;
+        let target = shown.drag_edge.unwrap_or(st.cfg.bar.edge);
+        if target != st.cfg.bar.edge {
+            for (_, r) in &mut places { r.y = self.ctx.h - r.bottom(); }
+        }
+        let bottom = target == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
@@ -361,6 +366,7 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if matches!(what, What::Quick(_)) => motion.retreat(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -438,7 +444,11 @@ impl Overlay {
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     let time = if matches!(p.what, What::Switcher | What::Start) { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    if matches!(p.what, What::Calendar | What::Notifications | What::Media | What::Quick(_)) {
+                        s.glass.fade_in(time.mul_f32(0.55))?;
+                    } else {
+                        s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {

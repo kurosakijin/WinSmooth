@@ -16,7 +16,7 @@ use windows_sys::Win32::{
 pub(super) struct Appearance {
     pub light: bool,
     accent: u32,
-    contrast: bool,
+    pub(super) contrast: bool,
 }
 
 impl Appearance {
@@ -102,11 +102,19 @@ unsafe fn attribute(h: HWND, key: u32, value: u32) {
     DwmSetWindowAttribute(h, key, (&value as *const u32).cast(), 4);
 }
 
+pub fn menu_background() -> u32 {
+    let look = appearance();
+    if look.contrast { look.palette().bg } else if look.light { 0xf9f9f9 } else { 0x2c2c2c }
+}
+
 unsafe fn frame(h: HWND, menu: bool) {
     let look = appearance();
     attribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, u32::from(menu || look.contrast || !crate::motion::enabled()));
     attribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, u32::from(!look.light && !look.contrast));
-    if !menu && !look.contrast {
+    if menu && !look.contrast {
+        attribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, DWMWCP_ROUND as u32);
+        attribute(h, DWMWA_BORDER_COLOR as u32, if look.light { 0xd4d4d4 } else { 0x484848 });
+    } else if !look.contrast {
         let p = look.palette();
         attribute(h, DWMWA_CAPTION_COLOR as u32, p.bg);
         attribute(h, DWMWA_TEXT_COLOR as u32, p.text);
@@ -235,7 +243,7 @@ unsafe extern "system" fn popup(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: u
                 let mut r = RECT::default();
                 GetClientRect(h, &mut r);
                 let dc = wp as HDC;
-                let color = if menu == 0 { appearance().palette().bg } else if appearance().light { 0xf9f9f9 } else { 0x2c2c2c };
+                let color = if menu == 0 { appearance().palette().bg } else { menu_background() };
                 let old = SetDCBrushColor(dc, color);
                 FillRect(dc, &r, GetStockObject(DC_BRUSH));
                 SetDCBrushColor(dc, old);

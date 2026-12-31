@@ -70,7 +70,7 @@ unsafe fn choose(h: HWND) {
         let mut p = POINT { x: r.left, y: r.bottom };
         ClientToScreen(h, &mut p);
         st(|s| s.busy = true);
-        let id = TrackPopupMenu(menu, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, h, null());
+        let id = winrust_common::style::commands::track(menu as _, TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, h as _);
         st(|s| s.busy = false);
         DestroyMenu(menu);
         let Some(&d) = drives.get((id as usize).wrapping_sub(1)) else { return };

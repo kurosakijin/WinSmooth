@@ -269,8 +269,8 @@ pub fn apps(link: &Link) {
                 let target = a.target.to_ascii_lowercase();
                 if own_shell && a.id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
                     a.name = "Explorer".into();
-                } else if target.ends_with(r"\winrust-files\rs-files.exe") && matches!(a.name.as_str(), "WinRust Explorer" | "WinSmooth Explorer") {
-                    a.name = "Explorer (standalone)".into();
+                } else if target.ends_with(r"\winrust-files\rs-files.exe") || target.ends_with(r"\rust-explorer\rust-explorer.exe") {
+                    a.name = "Explorer".into();
                 } else if target.ends_with(r"\rust-settings\rust-settings.exe") {
                     a.name = if a.name.contains("Defender") { "Defender" } else { "Control Panel" }.into();
                 } else if [r"\wintools\wintools.exe", r"\rust-settings\rust-settings.exe", r"\rust-shortcuts\rust-shortcuts.exe", r"\winrust-disk\wiztree.exe"]

@@ -16,7 +16,7 @@ pub enum Tool {
 pub const TOOLS: [Tool; 6] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree];
 
 pub(crate) fn program_file(rel: &str) -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir()).join(rel)
+    crate::install::suite_root().join(rel)
 }
 
 pub(crate) fn pf(rel: &str) -> bool {

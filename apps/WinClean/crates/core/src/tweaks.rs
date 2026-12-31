@@ -392,6 +392,22 @@ fn snapshot_tweak_registry(tweak: &TweakEntry) -> Vec<SavedRegValue> {
     }
 }
 
+fn widgets_disabled() -> bool {
+    #[cfg(windows)]
+    {
+        use crate::reg::{self, Hive};
+        reg::open(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Dsh")
+            .and_then(|k| reg::dword(&k, "AllowNewsAndInterests")) == Some(0)
+    }
+    #[cfg(not(windows))]
+    { false }
+}
+
+fn restore_value(tweak: &TweakEntry, val: &SavedRegValue) -> bool {
+    tweak.id != "widgets-off" || (val.reg.eq_ignore_ascii_case(r"HKLM\SOFTWARE\Policies\Microsoft\Dsh")
+        && val.name.eq_ignore_ascii_case("AllowNewsAndInterests"))
+}
+
 fn run_action(action: &TweakAction) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("only available on Windows".into());
@@ -486,6 +502,12 @@ pub fn execute_tweaks(
 
         let mut tweak_ok = true;
         if !revert {
+            if tweak.id == "widgets-off" && widgets_disabled() {
+                log("  [ok] Widgets already disabled by policy.".into());
+                outcome.succeeded += 1;
+                progress.step();
+                continue;
+            }
             let saved = snapshot_tweak_registry(tweak);
             if !saved.is_empty() {
                 match save_tweak_backup_in(&backup_dir, tweak, saved) {
@@ -511,6 +533,7 @@ pub fn execute_tweaks(
             if let Some(backup) = load_latest_tweak_backup_in(&backup_dir, &tweak.id) {
                 log(format!("  [restore] using saved snapshot from {}", backup.created_at));
                 for val in &backup.values {
+                    if !restore_value(tweak, val) { continue; }
                     let action = if val.existed {
                         TweakAction::RegSet {
                             reg: val.reg.clone(),
@@ -575,6 +598,40 @@ pub fn execute_tweaks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widgets_policy_leaves_the_protected_taskbar_preference_alone() {
+        let cat = DebloatCatalog::load();
+        let tweak = cat.tweaks.iter().find(|t| t.id == "widgets-off").unwrap();
+        for revert in [true, false] {
+            let cmds = preview_commands(tweak, revert);
+            assert_eq!(cmds.len(), 1);
+            assert!(cmds[0].contains("AllowNewsAndInterests"));
+            assert!(!cmds[0].contains("TaskbarDa"));
+        }
+        let mut saved = SavedRegValue {
+            reg: r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced".into(),
+            name: "TaskbarDa".into(), value_type: Some("dword".into()), value: Some("1".into()), existed: true,
+        };
+        assert!(!restore_value(tweak, &saved));
+        saved.reg = r"HKLM\SOFTWARE\Policies\Microsoft\Dsh".into();
+        saved.name = "AllowNewsAndInterests".into();
+        assert!(restore_value(tweak, &saved));
+    }
+
+    #[test]
+    #[ignore = "requires a PC with the Widgets policy already off"]
+    fn widgets_already_off_issues_no_commands() {
+        assert!(widgets_disabled());
+        let cat = DebloatCatalog::load();
+        let mut tweak = cat.tweaks.into_iter().find(|t| t.id == "widgets-off").unwrap();
+        tweak.apply.clear();
+        let mut log = Vec::new();
+        let result = execute_tweaks(&[tweak], false, &Progress::default(), |line| log.push(line));
+        assert!(result.errors.is_empty() && result.succeeded == 1);
+        assert!(log.iter().any(|line| line.contains("already disabled")));
+        assert!(!log.iter().any(|line| line.contains("reg.exe")));
+    }
 
     #[test]
     fn debloat_catalog_is_valid_and_safe() {

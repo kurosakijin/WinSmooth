@@ -6,6 +6,7 @@ use windows_sys::Win32::System::Registry::{
 };
 
 mod dword_snapshot;
+mod backup;
 mod guests;
 mod service_control;
 mod service_state;
@@ -80,7 +81,54 @@ fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
 pub(crate) fn rx_installed() -> bool {
     // An interrupted or damaged installation can still have registry changes to undo.
     rx_dir().join("rust-explorer.exe").is_file()
+        || backup::active(&PathBuf::from(winrust_common::launch::windows_dir())).unwrap_or(false)
         || !matches!(AUTO_RESTART_SHELL.load(trim_read), Ok(None))
+}
+
+fn machine_shell_is_ours() -> bool {
+    winrust_common::reg::get_text(WINLOGON_KEY, "Shell").is_some_and(|s|
+        s.trim().trim_matches('"').eq_ignore_ascii_case(&rx_dir().join("rs-shell.exe").to_string_lossy()))
+}
+
+pub(crate) fn backup_explorer() -> Result<(), String> {
+    let windows = PathBuf::from(winrust_common::launch::windows_dir());
+    if program_files() != windows.join("WinSmooth") || !machine_shell_is_ours()
+        || winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy())
+        || !rx_dir().join("rust-explorer.exe").is_file() || !rx_dir().join("rs-shell.exe").is_file()
+        || !bar_dir().join("smooth.exe").is_file() || !winrust_common::install::smooth_running()
+        || !winrust_common::proc::pids("explorer.exe").is_empty() {
+        return Err("Explorer backup requires an active machine-wide WinSmooth installation with Windows Explorer stopped.".into());
+    }
+    backup::park(&windows).map_err(|e| format!("explorer.exe: {e}"))
+}
+
+pub(crate) fn copy_explorer() -> Result<(), String> {
+    if !rx_dir().join("rs-shell.exe").is_file() || !rx_dir().join("rust-explorer.exe").is_file()
+        || !bar_dir().join("smooth.exe").is_file() || !winrust_common::install::smooth_running()
+        || !winrust_common::proc::pids("explorer.exe").is_empty() {
+        return Err("Start WinSmooth and close Windows Explorer before creating the backup.".into());
+    }
+    let windows = PathBuf::from(winrust_common::launch::windows_dir());
+    backup::snapshot(&windows).map_err(|e| format!("explorer.exe.bak: {e}"))?;
+    if !backup::verify(&windows).map_err(|e| e.to_string())? { return Err("Explorer went missing after copying.".into()); }
+    Ok(())
+}
+
+pub(crate) fn restore_explorer() -> Result<(), String> {
+    let windows = PathBuf::from(winrust_common::launch::windows_dir());
+    backup::restore_checked(&windows, || {
+        let verify = r#"$ErrorActionPreference='Stop'
+            $exe = Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe'
+            $s = Get-AuthenticodeSignature -LiteralPath $exe
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notlike 'CN=Microsoft Windows, O=Microsoft Corporation,*' -or
+                (Get-Item -LiteralPath $exe).VersionInfo.OriginalFilename -notin @('EXPLORER.EXE','EXPLORER.EXE.MUI')) {exit 1}"#;
+        run("powershell", &["-NoProfile","-NonInteractive","-Command",verify]).is_ok()
+    }).map_err(|e| format!("explorer.exe.bak: {e}"))?;
+    if machine_shell_is_ours() {
+        if !windows.join("explorer.exe").is_file() { return Err("Missing explorer.exe. WinSmooth was retained.".into()); }
+        reg_add_str(WINLOGON_KEY, "Shell", "explorer.exe")?;
+    }
+    Ok(())
 }
 
 /// Installed programs that stop working once Explorer is replaced, as a note for the question before the install.
@@ -216,6 +264,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
 }
 
 pub(crate) fn rx_uninstall() -> Result<(), String> {
+    restore_explorer()?;
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) {
         // The installer writes the shell associations only after it captures the baseline.

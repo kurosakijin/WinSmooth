@@ -152,7 +152,7 @@ pub(crate) fn pending_hkcu_run_once() -> Vec<RunOnceEntry> {
     plan_run_once(&reg::values(HKCU_RUN_ONCE))
 }
 
-fn in_safe_mode() -> bool {
+pub(crate) fn in_safe_mode() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CLEANBOOT};
     unsafe { GetSystemMetrics(SM_CLEANBOOT) != 0 }
 }

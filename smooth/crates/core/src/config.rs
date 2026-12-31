@@ -16,6 +16,7 @@ macro_rules! choice {
 }
 
 choice!(Edge { Bottom, Top });
+choice!(StartIcon { Smooth, Windows11, Windows10, Windows8, Custom });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -185,6 +186,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    pub start_icon: StartIcon,
+    pub locked: bool,
     pub order: Vec<Island>,
     pub desktop_button_initialized: bool,
     pub all_screens: bool,
@@ -263,6 +266,7 @@ pub struct SearchCfg {
 #[serde(default)]
 pub struct Alerts {
     pub do_not_disturb: bool,
+    pub windows_banners: bool,
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
@@ -364,6 +368,8 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
+            locked: false,
+            start_icon: StartIcon::Smooth,
             labels: true,
             disk: DiskShows::Free,
             pins: None,
@@ -391,7 +397,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, windows_banners: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {

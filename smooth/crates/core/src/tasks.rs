@@ -92,7 +92,8 @@ pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize>
         return None;
     }
     // Folder windows do not say whose they are.
-    if exe.to_lowercase().ends_with("\\explorer.exe") {
+    let lower = exe.to_ascii_lowercase();
+    if [r"\explorer.exe", r"\rust-explorer\rust-explorer.exe", r"\winrust-files\rs-files.exe"].iter().any(|suffix| lower.ends_with(suffix)) {
         if let Some(i) = apps.iter().position(|a| same(a.0, EXPLORER)) {
             return Some(i);
         }

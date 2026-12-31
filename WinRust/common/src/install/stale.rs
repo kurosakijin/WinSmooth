@@ -13,7 +13,7 @@ pub enum CompState {
 
 /// Returns the executable paths belonging to a component id under `%ProgramFiles%`.
 pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
+    let pf = crate::install::suite_root();
     match id {
         "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\smooth.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe"), pf.join(r"topbar\rusty-lyrics.exe")],
         "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
@@ -200,7 +200,7 @@ pub fn restart_stale_component(
     std::thread::sleep(std::time::Duration::from_millis(250));
 
     if need_overlay && !run_task("rs-overlay") {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
+        let pf = crate::install::suite_root();
         let sh = pf.join(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
         // shows error -2147219195 when Explorer is replaced by WinRust.
@@ -214,7 +214,7 @@ pub fn restart_stale_component(
     }
     if need_rs_search && run_task_prefix("rs-search-") == 0 {
         use std::os::windows::process::CommandExt;
-        let pf = PathBuf::from(crate::launch::program_files_dir());
+        let pf = crate::install::suite_root();
         let rs = pf.join(r"rs-search\rs.exe");
         if rs.is_file() {
             let _ = std::process::Command::new(rs).arg("--install").creation_flags(0x0800_0000).status();
@@ -289,10 +289,11 @@ mod tests {
 
     #[test]
     fn rust_settings_component_tracks_wallpaper_player() {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
+        let pf = crate::install::suite_root();
         assert_eq!(
             component_exe_paths("rust-settings"),
-            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")]
+            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe"),
+                pf.join(r"rust-settings\wintube.exe"), pf.join(r"rust-settings\winclean.exe")]
         );
     }
 }

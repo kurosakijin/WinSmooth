@@ -168,12 +168,14 @@ fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
 const SELF_NAME: &str = "RTaskMgr";
 
 pub fn self_autostart() -> bool {
+    if winrust_common::settings::rust_shell() && startup::ShellFeature::TaskManager.enabled() { return true; }
     // the Startup page and Windows' settings turn an entry off with a mark of its own and leave the value
     reg::get_text(&format!(r"HKCU\{}", startup::RUN_KEY), SELF_NAME).is_some() && startup::is_approved(Scope::HkcuRun, SELF_NAME)
 }
 
 /// Добавляет/убирает саму программу в автозагрузке текущего пользователя (запуск сразу в трей).
 pub fn set_self_autostart(on: bool, exe: &str) -> bool {
+    if winrust_common::settings::rust_shell() { return startup::ShellFeature::TaskManager.set(on); }
     let Some(k) = open(HKEY_CURRENT_USER, startup::RUN_KEY, KEY_SET_VALUE) else { return false };
     let rc = if on {
         let v: Vec<u16> = format!("\"{exe}\" --tray").encode_utf16().chain(Some(0)).collect();

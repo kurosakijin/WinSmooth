@@ -209,6 +209,7 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
+    pub(crate) pending_notes: std::collections::VecDeque<u32>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
@@ -321,6 +322,7 @@ impl App {
             listening: None,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
+            pending_notes: Default::default(),
             failed: 0,
             tray_click: None,
             starting: vec![],
@@ -525,7 +527,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Media));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -571,7 +573,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Media)) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -596,6 +598,7 @@ impl App {
                 let now = Instant::now();
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
+                    self.next_note();
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
@@ -1245,9 +1248,14 @@ impl App {
             Msg::DesktopPicture(i, revision, path) => {
                 if revision == self.st.desktops.revision { self.desktop_picture(i, path); }
             }
-            Msg::ChosenIcon(id, path) => self.set(move |c| {
-                c.bar.icons.insert(id.clone(), path.clone());
-            }),
+            Msg::ChosenIcon(id, path) => {
+                let start = id == crate::icons::START;
+                if start { st.icons.borrow_mut().remove(&format!("{id}{path}")); }
+                self.set(move |c| {
+                    if start { c.bar.start_icon = smooth_core::config::StartIcon::Custom; }
+                    c.bar.icons.insert(id.clone(), path.clone());
+                });
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1549,6 +1557,16 @@ impl App {
                 owner.insert(w.hwnd, pinned.cloned().unwrap_or_else(|| media.to_owned()));
                 continue;
             }
+            if let Some(tool) = w.aumid.strip_prefix("wintools-").or_else(|| w.aumid.strip_prefix("WinRust.")).filter(|s| !s.is_empty()) {
+                if let Some(a) = st.apps.iter().find(|a| a.tool == tool) {
+                    owner.insert(w.hwnd, a.id.clone());
+                    continue;
+                }
+            }
+            if w.exe.to_ascii_lowercase().ends_with(r"\wintools\wintools.exe") {
+                owner.insert(w.hwnd, w.exe.clone());
+                continue;
+            }
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
@@ -1580,7 +1598,7 @@ impl App {
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| (t.id.contains(":\\") || smooth_core::tasks::cs2_identity(&t.id,&t.id)) && st.icons.borrow().contains_key(&t.id)) {
+        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| st.icons.borrow().contains_key(&t.id)) {
             // Its picture was looked for while there was no window to ask.
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
@@ -1865,7 +1883,6 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
-        self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -1881,7 +1898,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
+            What::Home | What::Calendar => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }
@@ -1895,6 +1912,7 @@ impl App {
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
+                        let _ = self.to.net.send(net::Cmd::Devices);
                     }
                     _ => {}
                 }
@@ -2005,14 +2023,32 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
-                for n in fresh.into_iter().rev() {
-                    self.toast(n);
+                self.pending_notes.retain(|id| notes.iter().any(|n| n.id == *id) && !new.contains(id));
+                if !self.quiet() {
+                    for n in self.st.notes.iter().rev().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)) {
+                        if self.st.toast.as_ref().is_some_and(|t| t.note.id == n.id) { self.st.toast = None; }
+                        self.pending_notes.push_back(n.id);
+                        if self.pending_notes.len() > 4 { self.pending_notes.pop_front(); }
+                    }
+                    self.next_note();
                 }
             }
         }
+        if !self.run.trial && !self.run.hands_off && crate::update::paired() {
+            notify::route_banners(&self.st.notes, !self.st.notes_denied && self.st.cfg.alerts.in_pill && !self.st.cfg.alerts.windows_banners);
+        }
         self.dirty |= topic::NOTES;
     }
+    pub(crate) fn next_note(&mut self) {
+        if self.quiet() { self.pending_notes.clear(); return; }
+        while self.st.toast.is_none() {
+            let Some(id) = self.pending_notes.pop_front() else { break };
+            if let Some(n) = self.st.notes.iter().find(|n| n.id == id && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned() {
+                self.toast(n);
+            }
+        }
+    }
+
     pub fn quiet(&self) -> bool {
         self.game && self.st.cfg.games.silence || self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
@@ -2336,6 +2372,10 @@ impl App {
             self.st.notes.clear();
             self.st.notes_denied = false;
         }
+        if (was.alerts.windows_banners != now.alerts.windows_banners || was.alerts.in_pill != now.alerts.in_pill)
+            && !self.run.trial && !self.run.hands_off && crate::update::paired() {
+            notify::route_banners(&self.st.notes, !self.st.notes_denied && now.alerts.in_pill && !now.alerts.windows_banners);
+        }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
@@ -2358,7 +2398,7 @@ impl App {
         if (was.bar.order != now.bar.order || was.bar.disk != now.bar.disk) && now.bar.order.contains(&Island::Disk) {
             self.later(Tick::Stats, 0);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.start_icon != now.bar.start_icon || was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

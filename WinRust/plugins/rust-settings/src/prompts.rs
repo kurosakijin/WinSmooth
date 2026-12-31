@@ -231,7 +231,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             let mut pt = POINT { x, y };
             ClientToScreen(hwnd, &mut pt);
             winrust_common::style::menus();
-            let cmd = TrackPopupMenu(m, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+            let cmd = winrust_common::style::commands::track(m as _, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd as _);
             DestroyMenu(m);
             match cmd {
                 1 if connected => bt::disconnect(id, name, ping),
@@ -256,7 +256,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         let mut pt = POINT { x, y };
         ClientToScreen(hwnd, &mut pt);
         winrust_common::style::menus();
-        let cmd = TrackPopupMenu(m, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        let cmd = winrust_common::style::commands::track(m as _, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd as _);
         DestroyMenu(m);
         match cmd {
             1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }

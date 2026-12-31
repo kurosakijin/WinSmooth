@@ -10,7 +10,7 @@ const MEDIA: [(&str, &[&str]); 4] = [
 
 /// True when `rel` is a file under Program Files, where the installer puts our tools.
 fn installed(rel: &str) -> bool {
-    std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(rel).is_file()
+    winrust_common::install::suite_root().join(rel).is_file()
 }
 
 /// The ProgId the user picked for a type: UserChoiceLatest on newer Windows 11, else UserChoice.

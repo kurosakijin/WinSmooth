@@ -235,6 +235,21 @@ pub(crate) fn rows(id: usize) -> Vec<Row> {
 
 fn startup_rows() -> Vec<Row> {
     let mut out = vec![];
+    if winrust_common::settings::rust_shell() {
+        out.push(head("WinSmooth"));
+        out.push(Row::Info("Desktop and taskbar".into(), "Windows sign-in shell".into()));
+        for feature in startup::ShellFeature::ALL {
+            let enabled = feature.enabled();
+            let (path, _) = feature.program();
+            if !winrust_common::install::suite_root().join(path).is_file() { continue; }
+            if !enabled && match feature {
+                startup::ShellFeature::NightLight => reg::get_dword(r"HKCU\Software\WinRust\NightLight", "Kelvin").unwrap_or_default() == 0,
+                startup::ShellFeature::Wallpaper => !winrust_common::live_wallpaper::Live::load().active(),
+                startup::ShellFeature::TaskManager => false,
+            } { continue; }
+            out.push(Row::Item(feature.label().into(), if enabled { "On" } else { "Off" }.into(), Cmd::ShellStartup(feature, !enabled)));
+        }
+    }
     for (scope, title) in [(Scope::HkcuRun, "Current user"), (Scope::HkcuStartupFolder, "Startup folder"),
         (Scope::HklmRun,"All users"), (Scope::HklmRun32,"All users (32-bit)"), (Scope::HklmStartupFolder,"Shared startup folder")] {
         let mut names: Vec<String> = if let Some(key) = scope.run_path() {
@@ -252,15 +267,22 @@ fn startup_rows() -> Vec<Row> {
             let enabled = !disabled.contains(&name.to_lowercase());
             let is_shell = matches!(name.to_ascii_lowercase().as_str(),"winsmooth"|"smooth"|"winrust"|"rs-shell");
             let state = if enabled { "On" } else { "Off" };
+            let label = name.rsplit_once('.').filter(|(_, ext)| matches!(ext.to_ascii_lowercase().as_str(), "lnk" | "exe" | "url"))
+                .map_or(name.clone(), |(stem, _)| stem.to_string());
             if is_shell || (scope.is_hklm() && !winrust_common::launch::elevated()) {
-                out.push(Row::Info(name, state.into()));
+                out.push(Row::Info(label, state.into()));
             } else {
-                out.push(Row::Item(name.clone(), state.into(), Cmd::Startup(scope, name, !enabled)));
+                out.push(Row::Item(label, state.into(), Cmd::Startup(scope, name, !enabled)));
             }
         }
     }
     if out.is_empty() { out.push(head("No startup apps found")); }
     out
+}
+
+pub(crate) fn shell_startup_change(feature: startup::ShellFeature, on: bool) {
+    note(if feature.set(on) && feature.enabled() == on { "Startup preference saved." } else { "Could not save startup preference." }.into());
+    ping();
 }
 
 pub(crate) fn startup_change(scope: Scope, name: String, on: bool) {
@@ -291,7 +313,7 @@ fn menu(hwnd: HWND, choices: &[&str]) -> Option<usize> {
         }
         let mut at = POINT::default();
         GetCursorPos(&mut at);
-        let selected = TrackPopupMenu(h, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, hwnd, null());
+        let selected = winrust_common::style::commands::track(h as _, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, hwnd as _);
         DestroyMenu(h);
         (selected as usize).checked_sub(1).filter(|&i| i < choices.len())
     }

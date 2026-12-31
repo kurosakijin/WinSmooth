@@ -7,12 +7,11 @@ on:
 permissions:
   contents: read
 
-env:
-  VERSION: 0.9.${{ github.run_number }}
-
 jobs:
   build:
     if: github.repository == 'kurosakijin/WinSmooth'
+    outputs:
+      version: ${{ steps.version.outputs.VERSION }}
     runs-on: windows-2025
     timeout-minutes: 60
     env:
@@ -23,14 +22,23 @@ jobs:
         with:
           persist-credentials: false
       - name: Set installer version
+        id: version
         working-directory: WinRust
         shell: python
         run: |
           import os, re, pathlib
+          # Runs 1 through 3 shipped the 0.9 series.
+          patch = int(os.environ["GITHUB_RUN_NUMBER"]) - 4
+          if patch < 0:
+              raise SystemExit("Cannot republish a pre-v1 run")
+          version = f"1.0.{patch}"
+          for key in ("GITHUB_ENV", "GITHUB_OUTPUT"):
+              with open(os.environ[key], "a", encoding="utf-8") as f:
+                  print(f"VERSION={version}", file=f)
           for file in ("Cargo.toml", "Cargo.lock"):
               path = pathlib.Path(file)
-              source, matches = re.subn(r'(?m)(^name = "plugin-launcher"\nversion = ")0\.9\.\d+("$)',
-                                        lambda m: m[1] + os.environ["VERSION"] + m[2], path.read_text(encoding="utf-8"))
+              source, matches = re.subn(r'(?m)(^name = "plugin-launcher"\nversion = ")1\.0\.\d+("$)',
+                                        lambda m: m[1] + version + m[2], path.read_text(encoding="utf-8"))
               if matches != 1:
                   raise SystemExit(f"Unexpected package version in {file}")
               path.write_text(source, encoding="utf-8")
@@ -60,6 +68,8 @@ jobs:
 
   publish:
     needs: build
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release

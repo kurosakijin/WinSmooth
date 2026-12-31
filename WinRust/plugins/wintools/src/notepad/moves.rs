@@ -8,13 +8,13 @@ use windows_sys::Win32::{
 };
 use winrust_common::t;
 
-fn selection(e: HWND) -> CHARRANGE {
+pub(super) fn selection(e: HWND) -> CHARRANGE {
     let mut sel: CHARRANGE = unsafe { std::mem::zeroed() };
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
     sel
 }
 
-fn select(e: HWND, range: CHARRANGE) {
+pub(super) fn select(e: HWND, range: CHARRANGE) {
     send(e, EM_EXSETSEL, 0, &range as *const _ as isize);
     send(e, EM_SCROLLCARET, 0, 0);
     unsafe { SetFocus(e) };

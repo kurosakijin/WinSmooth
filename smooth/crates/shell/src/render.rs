@@ -40,6 +40,16 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if let Some(style) = val("start") {
+            use smooth_core::config::StartIcon;
+            st.cfg.bar.start_icon = match style {
+                "11" => StartIcon::Windows11, "10" => StartIcon::Windows10, "8" => StartIcon::Windows8, "smooth" => StartIcon::Smooth,
+                path => {
+                    st.cfg.bar.icons.insert(crate::icons::START.into(), path.into());
+                    StartIcon::Custom
+                }
+            };
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -83,21 +93,43 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+#[test]
+#[ignore = "requires an interactive Windows graphics device"]
+fn start_strip_frames() -> Result<()> {
+    unsafe {
+        RoInitialize(RO_INIT_SINGLETHREADED)?;
+        let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
+        let gfx = Gfx::new()?;
+        for (w, h) in [(4u32,12u32),(12,4)] {
+            let mut bmp = vec![0u8;54];
+            bmp[..2].copy_from_slice(b"BM");
+            for (at,n) in [(2,54+w*h*3),(10,54),(14,40),(18,w),(22,h),(26,1 | (24<<16))] {
+                bmp[at..at+4].copy_from_slice(&n.to_le_bytes());
+            }
+            let colours = [[255,0,0],[0,255,0],[0,0,255]];
+            for y in (0..h).rev() {
+                for x in 0..w { bmp.extend(colours[(x/4+y/4) as usize]); }
+            }
+            let data = os::image::decode(&bmp,384)?;
+            let strip = Bitmap::new(data.w,data.h,data.bgra);
+            for (i, color) in colours.iter().enumerate() {
+                let result = gfx.offscreen(16,16,1.0,|p| p.image_frame(&strip,p.area(),i as u32))?;
+                assert_eq!(&result[544..547],color);
+            }
+        }
+        Ok(())
+    }
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
-        "month" => {
-            st.month = true;
-            st.tab = Tab::Todo;
-            What::Home
-        }
-        "notes" => {
-            st.tab = Tab::Notes;
-            What::Home
-        }
+        "player" => What::Media,
+        "month" => What::Calendar,
+        "notes" => What::Notifications,
         "start" => What::Start,
         "start-all" => { st.start_all = true; What::Start }
         "search" => {
@@ -218,11 +250,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "mixer" | "mixer-empty" => {
-            st.mixer = true;
             if name == "mixer-empty" {
                 st.sound.sessions.clear();
             }
-            What::Quick(Quick::Main)
+            What::Quick(Quick::Sound)
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),

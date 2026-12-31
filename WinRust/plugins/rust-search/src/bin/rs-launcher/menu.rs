@@ -39,8 +39,8 @@ pub(crate) fn start_toggle(p: &str) {
     let _ = fs::write(start_file(), v.join("\n"));
 }
 pub(crate) const MENU_W: i32 = 270;
-pub(crate) const MENU_ITEM_H: i32 = 32;
-pub(crate) const MENU_PAD: i32 = 6;
+pub(crate) const MENU_ITEM_H: i32 = 34;
+pub(crate) const MENU_PAD: i32 = 4;
 pub(crate) const DANGER: Rgb = (248, 113, 113);
 
 pub(crate) struct MenuSt {

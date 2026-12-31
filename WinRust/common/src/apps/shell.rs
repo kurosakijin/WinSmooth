@@ -45,7 +45,11 @@ pub fn apps_folder() -> Vec<(String, String)> {
                 })
             };
             if let (Some(n), Some(id)) = (name(SIGDN_NORMALDISPLAY), name(SIGDN_PARENTRELATIVEPARSING)) {
-                out.push((n, id));
+                let path = id.to_ascii_lowercase();
+                let label = if path.ends_with(r"\rust-explorer\rust-explorer.exe") || path.ends_with(r"\winrust-files\rs-files.exe") {
+                    "Explorer".to_owned()
+                } else { n };
+                out.push((label, id));
             }
         }
     }
@@ -166,6 +170,14 @@ pub fn load() -> Vec<App> {
 
 static CACHE: Mutex<Option<(Instant, Arc<Vec<App>>)>> = Mutex::new(None);
 static LOADING: AtomicBool = AtomicBool::new(false);
+
+#[test]
+#[ignore = "requires the installed WinSmooth Explorer shortcuts"]
+fn live_explorer_catalog() {
+    let apps = catalog();
+    assert!(apps.iter().any(|a| a.name == "Explorer"));
+    assert!(!apps.iter().any(|a| matches!(a.name.as_str(), "Rust Explorer" | "WinRust Explorer")));
+}
 
 fn store(apps: Vec<App>) -> Arc<Vec<App>> {
     let apps = Arc::new(apps);

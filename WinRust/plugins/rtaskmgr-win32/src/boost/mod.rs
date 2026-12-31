@@ -110,7 +110,7 @@ pub fn take_done() -> Vec<String> {
 }
 
 fn program_files() -> PathBuf {
-    PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into()))
+    winrust_common::install::suite_root()
 }
 
 pub(super) fn program_data() -> PathBuf {

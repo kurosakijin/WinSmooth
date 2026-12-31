@@ -15,7 +15,8 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+use crate::icons::START;
+use smooth_core::config::StartIcon;
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -128,7 +129,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Media)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -179,14 +180,27 @@ pub fn limit(ai: &Ai, used: f32) -> String {
     }
 }
 pub fn speed(v: f64) -> String {
-    format!("{}{}", bytes(v as u64), tr("/s"))
+    let mut rate = v.max(0.0);
+    let mut unit = "B";
+    for next in ["KB", "MB", "GB", "TB"] {
+        if rate.round() < 1024.0 { break; }
+        rate /= 1024.0;
+        unit = next;
+    }
+    format!("{rate:.0} {}{}", tr(unit), tr("/s"))
 }
+
+pub const DOWNLOAD_ARROW: char = '\u{E74B}';
+pub const UPLOAD_ARROW: char = '\u{E74A}';
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
+        let col = load_color(&c, v);
+        ui.p.ring(r.cx(), r.cy(), 10.0, 7.0, v, col.alpha(0.10), c.track.alpha(0.0));
+        ui.p.ring(r.cx(), r.cy(), 10.0, 4.4, v, col.alpha(0.22), c.track.alpha(0.0));
+        ui.p.ring(r.cx(), r.cy(), 10.0, 2.1, v, col, c.track);
+        ui.p.icon(glyph, r, 10.0, c.text);
     });
 }
 
@@ -254,7 +268,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Tray)));
         });
     }
     f.gap(5.0);
@@ -283,7 +297,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, r.h / 2.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                 }
@@ -298,16 +312,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
+                    f.icon(g::MIC, 16.0, c.accent);
+                    f.gap(6.0);
                 }
                 if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
+                    f.icon(g::CAMERA, 16.0, c.accent);
                     f.gap(7.0);
                 }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                f.icon(net_glyph(st), 16.0, if st.net.online { c.text } else { c.dim });
+                f.gap(6.0);
+                f.icon(volume_glyph(st), 16.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
@@ -316,11 +330,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+            let calendar = st.cfg.home.calendar;
+            chunk(f, if calendar { tr("Calendar") } else { tr("Home") }, now, Act::Toggle(if calendar { What::Calendar } else { What::Home }), &mut |f| {
+                let size = 13.0;
+                let time = st.clock(minutes(st.now));
+                let width = |text: &str| f.sh.measure(text, size, 600, None).0;
+                let slot = width(&time).max(width(&st.clock(20 * 60))).ceil() + 1.0;
+                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), size, 400, c.dim);
+                f.gap(6.0);
+                f.add(slot, |ui, r| ui.center(&time, r, size, 600, c.text));
             });
+            if st.cfg.home.notifications {
+                chunk(f, tr("Notifications"), st.unread().to_string(), Act::Toggle(What::Notifications), &mut |f| {
+                    f.icon(g::BELL, 15.0, if st.unread() > 0 { c.accent } else { c.dim });
+                });
+            }
             f.gap(6.0);
             return;
         }
@@ -348,7 +372,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 while h.len() < 30 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                let plot = rect(r.x, 10.0, r.w - 3.0, r.h - 20.0);
+                let col = load_color(&c, v);
+                ui.p.chart(plot, &h[h.len() - 30..], 1.7, col, true);
+                let y = plot.bottom() - v.clamp(0.0, 1.0) * plot.h;
+                ui.p.fill(rect(plot.right() - 4.0, y - 4.0, 8.0, 8.0), 4.0, col.alpha(0.18));
+                ui.p.fill(rect(plot.right() - 2.0, y - 2.0, 4.0, 4.0), 2.0, col);
             });
         }
         Island::Disk => {
@@ -370,11 +399,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                f.gap(4.0);
-                f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+            let width = f.sh.measure("8888 MB/s", 12.5, 500, None).0.ceil() + 22.0;
+            for (glyph, v, col) in [(DOWNLOAD_ARROW, st.stats.down, c.accent), (UPLOAD_ARROW, st.stats.up, c.good)] {
+                f.add(width, |ui, r| {
+                    let label = speed(v);
+                    let w = ui.p.measure(&label, 12.5, 500).ceil().min(r.w - 20.0);
+                    let mut pair = r.center(w + 20.0, r.h);
+                    ui.p.icon(glyph, pair.cut_left(16.0), 14.0, col);
+                    pair.cut_left(4.0);
+                    ui.center(&label, pair, 12.5, 500, c.text);
+                });
             }
         }
         Island::Ai => {
@@ -461,13 +495,48 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+pub(super) fn start_icon(st: &State, style: StartIcon) -> Drawn {
+    use smooth_compose::Bitmap;
+    use std::rc::Rc;
+    fn flag(square: bool, rgb: [u8; 3]) -> Rc<Bitmap> {
+        let mut pixels = Vec::with_capacity(128 * 128 * 4);
+        for y in 0..128 {
+            for x in 0..128 {
+                let margin = if square { 4.0 } else { 20.0 - x as f32 * 0.135 };
+                let bar = if square { 64 } else { 56 };
+                let a = if !(4..124).contains(&x) || (bar-3..bar+3).contains(&x) || (61..67).contains(&y) { 0.0 }
+                    else { ((y.min(127-y) + 1) as f32 - margin).clamp(0.0, 1.0) };
+                pixels.extend([rgb[2], rgb[1], rgb[0], 255].map(|c| (c as f32 * a).round() as u8));
+            }
+        }
+        Bitmap::new(128,128,pixels)
+    }
+    let index = match style {
+        StartIcon::Smooth => return Drawn::Mark,
+        StartIcon::Windows11 => 0,
+        StartIcon::Windows10 => if st.pal.dark { 1 } else { 2 },
+        StartIcon::Windows8 => 3,
+        StartIcon::Custom => {
+            let Some(b) = st.cfg.bar.icons.get(START).and_then(|path| st.icon(&format!("{START}{path}"))) else { return Drawn::Mark };
+            if b.w == b.h * 3 || b.h == b.w * 3 { return Drawn::Strip(b); }
+            return Drawn::Icon(b, 1.0);
+        }
+    };
+    let mut icons = st.icons.borrow_mut();
+    let flag = icons.entry(format!("start-preset:{index}")).or_insert_with(|| Some(match index {
+        0 => flag(true, [0,128,235]), 1 => flag(false, [250;3]), 2 => flag(false, [28;3]), _ => flag(false, [0,174,239]),
+    }));
+    flag.clone().map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0))
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        let draw = start_icon(st, st.cfg.bar.start_icon);
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());

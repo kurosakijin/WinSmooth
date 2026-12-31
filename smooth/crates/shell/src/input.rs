@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Edge, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -38,6 +38,7 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
+    Bar,
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -131,6 +132,15 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    (Slot::Bar(_), _) if far > ISLAND_DRAG && (y - py).abs() > (x - px).abs()
+                        && !self.st.cfg.bar.locked && self.shown.panel.is_none() => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::Bar;
+                        self.drag_bar(n, sy);
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -138,7 +148,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && !self.st.cfg.bar.locked && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -172,6 +182,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Bar => self.drag_bar(n, sy),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -370,6 +381,9 @@ impl App {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            } else if self.is_island(n, slot) && button == Button::Left && !self.st.cfg.bar.locked && self.shown.panel.is_none() {
+                win::capture(Some(h));
+                self.grab = Grab::Bar;
             } else if self.st.task_view && slot == Slot::Sheet && button == Button::Left {
                 self.end_switch(true);
             } else {
@@ -489,6 +503,13 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Bar => {
+                self.drag_bar(n, sy);
+                if let Some(edge) = self.shown.drag_edge.take() {
+                    self.dirty |= topic::VIEW;
+                    if !self.st.cfg.bar.locked { self.set(|c| c.bar.edge = edge); }
+                }
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -505,6 +526,10 @@ impl App {
     pub fn let_go(&mut self) {
         match std::mem::replace(&mut self.grab, Grab::None) {
             Grab::None => {}
+            Grab::Bar => {
+                self.shown.drag_edge = None;
+                self.dirty |= topic::VIEW;
+            }
             Grab::Press { win, slot, place, .. } => {
                 if let Some(n) = self.index(win) {
                     self.squeeze(n, slot, false);
@@ -571,6 +596,15 @@ impl App {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        }
+    }
+
+    fn drag_bar(&mut self, n: usize, sy: i32) {
+        let m = &self.screens[n].m;
+        let edge = if sy - m.y < m.h / 2 { Edge::Top } else { Edge::Bottom };
+        if self.shown.drag_edge != Some(edge) {
+            self.shown.drag_edge = Some(edge);
+            self.dirty |= topic::VIEW;
         }
     }
 
@@ -1059,7 +1093,7 @@ impl App {
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
             self.hover = None;
         }
-        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Main)) && self.shown.menu.is_none() {
+        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Tray)) && self.shown.menu.is_none() {
             if let Some((n, slot)) = self.front() {
                 let p = self.screens[n].surface(slot).and_then(|s| first_tray(s.page.order().into_iter().filter_map(|p| Some((p, &s.page.spot(p)?.act)))));
                 if let Some(p) = p {
@@ -1119,18 +1153,9 @@ impl App {
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
-            Key::Notifications => {
-                if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
-                    self.set_field(None);
-                    self.st.tab = Tab::Notes;
-                    self.open(What::Home, Some(self.here()), None);
-                } else {
-                    self.st.tab = Tab::Notes;
-                    toggle(self, What::Home, false);
-                }
-            }
+            Key::Notifications => toggle(self, What::Notifications, false),
             Key::Tray => {
-                self.open(What::Quick(Quick::Main), Some(self.here()), None);
+                self.open(What::Quick(Quick::Tray), Some(self.here()), None);
                 // The icons only have places once Quick settings has been painted.
                 self.focus_tray = true;
             }

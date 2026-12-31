@@ -105,7 +105,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
                 None => AppendMenuW(m, MF_SEPARATOR, 0, null()),
             };
         }
-        let cmd = TrackPopupMenu(m, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        let cmd = winrust_common::style::commands::track(m as _, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd as _);
         DestroyMenu(m);
         cmd as usize
     };

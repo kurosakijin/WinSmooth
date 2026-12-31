@@ -20,6 +20,16 @@ pub(crate) use remove::{in_own, remove_hit};
 
 pub(super) use winrust_common::startup::RUN_KEY as RUN;
 pub(super) const RUN_NAME: &str = "WinRustWallpaper";
+
+fn wallpaper_startup(exe: Option<&Path>) {
+    if winrust_common::settings::rust_shell() {
+        winrust_common::startup::ShellFeature::Wallpaper.set(exe.is_some());
+    } else if let Some(exe) = exe {
+        sys::set_hkcu_string(RUN, RUN_NAME, &format!("\"{}\"", exe.display()));
+    } else {
+        winrust_common::reg::delete_value(&format!(r"HKCU\{RUN}"), RUN_NAME);
+    }
+}
 const VOLUMES: [u32; 5] = [0, 25, 50, 75, 100];
 const SPEEDS: [u32; 6] = [50, 75, 100, 125, 150, 200];
 /// What Media Foundation plays without extra codecs.
@@ -200,8 +210,7 @@ pub fn play(video: Option<&str>) -> Result<(), String> {
     let mut live = Live::load();
     live.set_video(screen().as_deref(), video.unwrap_or_default());
     live.save().map_err(|e| e.to_string())?;
-    let run = if live.active() { format!("\"{}\"", exe.display()) } else { String::new() };
-    sys::set_hkcu_string(RUN, RUN_NAME, &run);
+    wallpaper_startup(live.active().then_some(&exe));
     if video.is_some() {
         // a second copy exits at once: the running one follows the file
         winrust_common::launch::executable_args(&exe, &[]);

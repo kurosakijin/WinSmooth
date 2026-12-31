@@ -88,7 +88,7 @@ pub(crate) fn launch_row(mut p: String) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     if let Some(id) = winrust_common::apps::id_of(&p) {
         if winrust_common::settings::rust_shell() {
-            let root = std::path::PathBuf::from(winrust_common::launch::program_files_dir());
+            let root = winrust_common::install::suite_root();
             let package = id.split_once('!').map(|v| v.0.to_ascii_lowercase());
             let opened = match package.as_deref() {
                 Some("microsoft.windows.photos_8wekyb3d8bbwe" | "microsoft.onedrive.photos_8wekyb3d8bbwe") =>

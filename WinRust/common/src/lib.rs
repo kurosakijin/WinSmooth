@@ -38,6 +38,7 @@ pub mod icons;
 pub mod install;
 pub mod journal;
 pub mod launch;
+pub mod ownership;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
@@ -117,7 +118,7 @@ pub fn wlan_api() -> bool {
 
 /// The installed rust-explorer.
 pub fn file_manager() -> Option<PathBuf> {
-    Some(PathBuf::from(launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file())
+    Some(crate::install::suite_root().join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file())
 }
 
 /// Redirect Windows Explorer entry points only while the replacement is enabled.
@@ -431,39 +432,40 @@ mod tests {
         assert_eq!(super::launch::windows_dir(), real_win);
         assert_eq!(super::launch::system_program("explorer.exe"), format!(r"{real_win}\explorer.exe"));
         assert_eq!(super::launch::system_program("pwsh"), format!(r"{real_pf}\PowerShell\7\pwsh.exe"));
-        assert_eq!(super::install::home(), real_pf_path.join("WinRust"));
-        assert_eq!(super::install::self_exe(), real_pf_path.join(r"WinRust\WinRust.exe"));
-        assert_eq!(super::install::version_file(), real_pf_path.join(r"WinRust\version.txt"));
-        assert_eq!(super::install::settings_exe(), real_pf_path.join(r"rust-settings\rust-settings.exe"));
+        let suite = super::install::suite_root();
+        assert_eq!(super::install::home(), suite.join("WinRust"));
+        assert_eq!(super::install::self_exe(), suite.join(r"WinRust\WinRust.exe"));
+        assert_eq!(super::install::version_file(), suite.join(r"WinRust\version.txt"));
+        assert_eq!(super::install::settings_exe(), suite.join(r"rust-settings\rust-settings.exe"));
         assert_eq!(super::install::update_state_file(), real_pd_path.join(r"WinRust\update-state.txt"));
         assert_eq!(
             super::install::component_exe_paths("rust-settings"),
-            vec![real_pf_path.join(r"rust-settings\rust-settings.exe"), real_pf_path.join(r"rust-settings\rs-wallpaper.exe"),
-                real_pf_path.join(r"rust-settings\wintube.exe"), real_pf_path.join(r"rust-settings\winclean.exe")]
+            vec![suite.join(r"rust-settings\rust-settings.exe"), suite.join(r"rust-settings\rs-wallpaper.exe"),
+                suite.join(r"rust-settings\wintube.exe"), suite.join(r"rust-settings\winclean.exe")]
         );
-        assert_eq!(super::install::installed_components(), super::install::installed_components_in(&real_pf_path));
+        assert_eq!(super::install::installed_components(), super::install::installed_components_in(&suite));
         assert_eq!(super::style::data_dir(), Some(real_pd_path.join("WinRust")));
         assert_eq!(super::style::data_file("style.txt"), Some(real_pd_path.join(r"WinRust\style.txt")));
         assert_eq!(super::mem::auto_file(), Some(real_pd_path.join(r"WinRust\autopurge.txt")));
         assert_eq!(super::file(), Some(real_pd_path.join(r"WinRust\lang.txt")));
-        assert_eq!(super::file_manager(), Some(real_pf_path.join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file()));
+        assert_eq!(super::file_manager(), Some(suite.join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file()));
         assert_eq!(
             super::apps::own_start_menus(),
             vec![format!(r"{}\microsoft\windows\start menu\programs\", real_pd.trim_end_matches('\\').to_lowercase())]
         );
         assert_eq!(super::startup::Scope::HklmStartupFolder.folder_path(), Some(real_pd_path.join(r"Microsoft\Windows\Start Menu\Programs\Startup")));
         assert_eq!(super::shortcuts::file(), Some(real_pd_path.join(r"WinRust\shortcuts.txt")));
-        assert_eq!(super::shortcuts::program_file(r"wiztree\wiztree.exe"), real_pf_path.join(r"wiztree\wiztree.exe"));
+        assert_eq!(super::shortcuts::program_file(r"wiztree\wiztree.exe"), suite.join(r"wiztree\wiztree.exe"));
         assert!(!super::shortcuts::pf(r"bogus-only\probe.exe"), "bogus ProgramFiles probe must not be found");
-        assert_eq!(super::shortcuts::pf(r"rust-explorer\rust-explorer.exe"), real_pf_path.join(r"rust-explorer\rust-explorer.exe").is_file());
-        let installed = real_pf_path.join(r"rust-shortcuts\rust-shortcuts.exe");
+        assert_eq!(super::shortcuts::pf(r"rust-explorer\rust-explorer.exe"), suite.join(r"rust-explorer\rust-explorer.exe").is_file());
+        let installed = suite.join(r"rust-shortcuts\rust-shortcuts.exe");
         let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-shortcuts.exe"));
         assert_eq!(super::shortcuts::tool_exe(), [Some(installed), beside].into_iter().flatten().find(|p| p.is_file()));
         assert_eq!(super::eco::profile_file(), Some(real_pd_path.join(r"WinRust\profile.txt")));
         assert_eq!(super::shell_block::noop_debugger(), format!(r"{real_win}\System32\systray.exe"));
-        let own = real_pf_path.join("rust-settings").join("rust-settings.exe");
+        let own = suite.join("rust-settings").join("rust-settings.exe");
         assert_eq!(super::settings::own_exe(), own.is_file().then_some(own.clone()));
-        assert_eq!(super::settings::rust_explorer_exe(), real_pf_path.join(r"rust-explorer\rust-explorer.exe"));
+        assert_eq!(super::settings::rust_explorer_exe(), suite.join(r"rust-explorer\rust-explorer.exe"));
         #[cfg(feature = "apps")]
         assert_eq!(super::apps::start_menu_bases(), vec![real_pd_path]);
     }

@@ -15,6 +15,7 @@ mod session;
 mod session_store;
 mod state;
 mod tabs;
+mod toolbar;
 mod wrap;
 
 pub use codec::{decode, write_atomic};
@@ -70,6 +71,7 @@ pub fn run(path: Option<PathBuf>) {
         ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'G' as u16, 26), (false, VK_F5, 27), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
         ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
         ctrl(SHIFT | b'S' as u16, 4), ctrl(SHIFT | b'T' as u16, 29), ctrl(SHIFT | VK_TAB, 20),
+        ctrl(b'B' as u16, 106), ctrl(b'I' as u16, 107), ctrl(SHIFT | b'X' as u16, 108), ctrl(b'K' as u16, 109),
     ]);
 }
 

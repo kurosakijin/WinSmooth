@@ -15,6 +15,7 @@ mod autostart;
 mod lnk;
 mod overlay;
 mod overlay_boot;
+mod recovery;
 mod restarts;
 mod runonce;
 mod schedule;
@@ -51,8 +52,13 @@ fn enable_shell(exe: &std::path::Path) -> bool {
 
 
 fn main() {
-    winrust_common::style::popups::install();
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    if let Some(auto) = recovery::requested(&a, runonce::in_safe_mode(), winrust_common::settings::rust_shell()) {
+        if auto && !overlay_boot::claim_supervisor() { return; }
+        recovery::show(auto);
+        return;
+    }
+    winrust_common::style::popups::install();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if (winrust_common::settings::rust_shell() || !bootstrap()) && overlay_boot::claim_supervisor() { run_shell(); } 0 }
         ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }

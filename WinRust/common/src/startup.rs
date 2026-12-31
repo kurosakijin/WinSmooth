@@ -10,6 +10,64 @@ pub const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explo
 
 const REG_BINARY: u32 = 3;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShellFeature { NightLight, Wallpaper, TaskManager }
+
+impl ShellFeature {
+    pub const ALL: [Self; 3] = [Self::NightLight, Self::Wallpaper, Self::TaskManager];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NightLight => "Night light",
+            Self::Wallpaper => "Live wallpaper",
+            Self::TaskManager => "Task Manager in the notification area",
+        }
+    }
+
+    fn legacy(self) -> &'static str {
+        match self {
+            Self::NightLight => "WinRustNightLight",
+            Self::Wallpaper => "WinRustWallpaper",
+            Self::TaskManager => "RTaskMgr",
+        }
+    }
+
+    pub fn program(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Self::NightLight => (r"rust-settings\rust-settings.exe", &["--nightlight"]),
+            Self::Wallpaper => (r"rust-settings\rs-wallpaper.exe", &[]),
+            Self::TaskManager => (r"rtaskmgr\rtaskmgr-win32.exe", &["--tray"]),
+        }
+    }
+
+    fn preference(self) -> Option<PathBuf> {
+        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinSmooth\Startup").join(format!("{self:?}.enabled")))
+    }
+
+    pub fn enabled(self) -> bool {
+        self.preference().is_some_and(|p| p.is_file())
+    }
+
+    pub fn set(self, on: bool) -> bool {
+        let Some(p) = self.preference() else { return false };
+        if on {
+            if std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, b"1")).is_err() { return false; }
+        } else if let Err(e) = std::fs::remove_file(&p) {
+            if e.kind() != std::io::ErrorKind::NotFound { return false; }
+        }
+        let key = format!(r"HKCU\{RUN_KEY}");
+        if let Some(value) = crate::reg::get_text(&key, self.legacy()) {
+            let (path, args) = self.program();
+            let exe = crate::install::suite_root().join(path);
+            let old = format!("\"{}\" {}", exe.display(), args.join(" "));
+            if value.is_empty() || value.eq_ignore_ascii_case(old.trim_end()) {
+                return crate::reg::delete_value(&key, self.legacy());
+            }
+        }
+        true
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     HkcuRun,

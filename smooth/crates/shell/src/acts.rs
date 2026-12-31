@@ -295,6 +295,7 @@ impl App {
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.pending_notes.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -374,10 +375,18 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
-            Act::Mixer => {
-                self.st.mixer ^= true;
-                let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
-                self.dirty |= topic::SOUND;
+            Act::Flight => {
+                let n = &self.st.net;
+                let (wifi, bt) = (n.wifi, n.bluetooth);
+                let off = wifi != Some(true) && bt != Some(true);
+                let (w, b) = if off {
+                    self.st.flight_restore.take().unwrap_or((wifi.is_some(), bt.is_some()))
+                } else {
+                    self.st.flight_restore = Some((wifi == Some(true), bt == Some(true)));
+                    (false, false)
+                };
+                if wifi.is_some_and(|on| on != w) { self.act(Act::Wifi(w), at); }
+                if bt.is_some_and(|on| on != b) { self.act(Act::Bluetooth(b), at); }
             }
             Act::Mute => {
                 self.st.sound.muted ^= true;
@@ -577,7 +586,6 @@ impl App {
                 self.close(false);
                 crate::pick::colour(&self.link);
             }
-            Act::Quit => self.quit(),
             Act::RestartExplorer => util::thread("explorer", || {
                 if util::rust_shell() {
                     util::files("");
@@ -661,6 +669,7 @@ impl App {
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;
+            self.next_note();
         }
         self.dirty |= topic::NOTES;
     }

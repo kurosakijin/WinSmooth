@@ -346,6 +346,13 @@ impl<'a> Painter<'a> {
             s.EndFigure(D2D1_FIGURE_END_OPEN);
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            if fill {
+                for (extra, alpha) in [(6.0, 0.07), (3.0, 0.16)] {
+                    if let Some(glow) = self.brush(col.alpha(col.a * alpha)) {
+                        unsafe { self.dc.DrawGeometry(&g, &glow, width + extra, &self.gfx.shared.round) }
+                    }
+                }
+            }
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
         }
     }
@@ -440,6 +447,15 @@ impl<'a> Painter<'a> {
         let k = (a.w / b.w as f32).min(a.h / b.h as f32);
         let to = r(a.center(b.w as f32 * k, b.h as f32 * k));
         unsafe { self.dc.DrawBitmap(&img, Some(&to), opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) }
+    }
+    pub fn image_frame(&self, b: &Bitmap, a: Rect, frame: u32) {
+        if !self.sees(a) { return; }
+        let Some(img) = self.upload(b) else { return };
+        let size = b.w.min(b.h) as f32;
+        let offset = size * frame.min(2) as f32;
+        let (x, y) = if b.w > b.h { (offset, 0.0) } else { (0.0, offset) };
+        let src = r(Rect { x, y, w: size, h: size });
+        unsafe { self.dc.DrawBitmap(&img, Some(&r(a)), 1.0, D2D1_INTERPOLATION_MODE_LINEAR, Some(&src), None) }
     }
     /// Draw inside `r` as if it were a painter of its own.
     pub fn inner(&mut self, r: Rect, draw: impl FnOnce(&mut Painter)) {

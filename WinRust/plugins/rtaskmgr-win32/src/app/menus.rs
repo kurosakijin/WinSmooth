@@ -1,5 +1,5 @@
 use crate::{startup, store, sys};
-use std::{collections::HashSet, ptr::{null, null_mut}};
+use std::{collections::HashSet, ptr::null};
 use winapi::shared::windef::{HMENU, HWND};
 use super::*;
 
@@ -139,7 +139,7 @@ impl App {
         let menu = build_menu(items, &mut acts);
         let id = unsafe {
             SetForegroundWindow(hwnd);
-            TrackPopupMenuEx(menu, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, hwnd, null_mut())
+            winrust_common::style::commands::track(menu as _, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, hwnd as _)
         };
         unsafe { DestroyMenu(menu) };
         (id > 0).then(|| acts[id as usize - 1])

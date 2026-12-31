@@ -149,6 +149,7 @@ pub(crate) enum Cmd {
     Advanced(advanced::Action),
     Page(usize),
     Startup(winrust_common::startup::Scope, String, bool),
+    ShellStartup(winrust_common::startup::ShellFeature, bool),
     UpdateDetails(String),
     GraphicsApp,
     GraphicsPath(String),

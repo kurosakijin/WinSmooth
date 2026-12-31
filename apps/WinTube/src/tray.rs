@@ -143,6 +143,7 @@ extern "system" fn window_message(window: HWND, message: u32, wparam: WPARAM, lp
 }
 
 fn menu(window: HWND) -> i32 {
+    winrust_common::style::popups::install();
     // SAFETY: The menu is created, used and destroyed on the main HWND's owning thread.
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return 0 };
@@ -153,7 +154,8 @@ fn menu(window: HWND) -> i32 {
         let _ = SetForegroundWindow(window);
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
-        let command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, cursor.x, cursor.y, None, window, None).0;
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
+        let command = winrust_common::style::commands::track(menu.0, flags.0, cursor.x, cursor.y, window.0);
         let _ = DestroyMenu(menu);
         let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
         command

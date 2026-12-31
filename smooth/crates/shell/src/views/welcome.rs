@@ -28,7 +28,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             for (gl, t) in [
                 (g::KEYBOARD, tr("The Windows key opens Start and search")),
                 (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
-                (g::RESTART, tr("Quit at any time and your taskbar comes back")),
+                (g::SETTINGS, tr("Settings")),
             ] {
                 let mut r = a.cut_top(30.0);
                 ui.p.icon(gl, r.cut_left(20.0), 15.0, c.accent);

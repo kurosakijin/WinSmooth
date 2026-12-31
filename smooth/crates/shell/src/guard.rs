@@ -41,7 +41,17 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
-    if code.0 == 0 && util::rust_shell() && taskbar::explorer_bars().is_empty() {
+    if util::rust_shell() {
+        if !running() { smooth_platform::notify::route_banners(&[], false); }
+        let attempts = std::env::var("WINSMOOTH_RESTARTS").ok().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+        if let Some(retry) = retry_after_exit(code.0, code.1, attempts) {
+            std::thread::sleep(Duration::from_millis(250 * u64::from(retry)));
+            if !running() && util::rust_shell() {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = Command::new(exe).arg("--winrust").env("WINSMOOTH_RESTARTS", retry.to_string()).spawn();
+                }
+            }
+        }
         return;
     }
     // The next copy may be there already. It looks after the taskbar itself.
@@ -75,6 +85,20 @@ pub fn watch(pid: u32) {
             taskbar::settle();
         }
     }
+}
+
+fn retry_after_exit(code: u32, lived: i64, attempts: u8) -> Option<u8> {
+    if code == 0 || code == 0xC000_02FE { return None; }
+    let recent = if lived >= 60 { 0 } else { attempts };
+    (recent < 3).then(|| recent + 1)
+}
+
+#[test]
+fn shell_recovery_respects_shutdown_and_limits_crash_loops() {
+    assert_eq!(retry_after_exit(0, 65, 0), None);
+    assert_eq!(retry_after_exit(1, 1, 0), Some(1));
+    assert_eq!(retry_after_exit(PANIC, 4, 3), None);
+    assert_eq!(retry_after_exit(0xC0000005, 61, 3), Some(1));
 }
 
 /// Each data folder has its own instance.

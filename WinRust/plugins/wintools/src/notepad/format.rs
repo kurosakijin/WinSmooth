@@ -28,7 +28,6 @@ fn list() -> HMENU {
             for (i, name) in ENCODINGS.iter().map(|e| e.1).chain([""]).chain(ENDS.iter().map(|e| e.1)).enumerate() {
                 AppendMenuW(m, MF_OWNERDRAW | if name.is_empty() { MF_SEPARATOR } else { 0 }, i + 1, theme::add_menu_label(name) as *const u16);
             }
-            theme::mark_checkable_menu(m);
             LIST.set(m as isize);
         }
     }

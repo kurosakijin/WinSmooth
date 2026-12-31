@@ -43,7 +43,7 @@ fn video(path:&Path)->Option<DynamicImage>{
     let _guard=WORKER.lock().ok()?;
     if local(path)?==0 || !path.is_absolute(){return None;}
     let nearby=std::env::current_exe().ok()?.parent()?.join("wintools.exe");
-    let tool=if nearby.is_file(){nearby}else{Path::new(&crate::launch::program_files_dir()).join(r"wintools\wintools.exe")};
+    let tool=if nearby.is_file(){nearby}else{crate::install::suite_root().join(r"wintools\wintools.exe")};
     let mut child=Command::new(tool).arg("--video-thumbnail").arg(path)
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn().ok()?;
     let output=child.stdout.take()?;

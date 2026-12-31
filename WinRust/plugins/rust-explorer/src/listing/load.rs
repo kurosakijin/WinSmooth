@@ -181,7 +181,9 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
             ui::layout_children(cr.right, cr.bottom);
         }
     }
-    unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
+    if !edit.is_null() && !ui::asking() && (!same || unsafe { GetFocus() != edit }) {
+        unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
+    }
     notify_shell_if_needed(network_refresh, &dir, || shellwin::navigated(h as isize, &dir));
     if !desk() { list_view(list, this_pc(&dir)); if !thumbs { unsafe { ui::measure_columns(main_list, same) }; } ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);

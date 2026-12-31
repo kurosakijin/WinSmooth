@@ -8,6 +8,8 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) tabs_prev: RECT, pub(crate) tabs_next: RECT, pub(crate) tab_first: usize, pub(crate) tab_visible: usize, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
 
 impl Layout {
+    pub(crate) fn split_search(&self) -> bool { self.search.right - self.search.left > sc(40) }
+    pub(crate) fn query_box(&self) -> RECT { if self.split_search() { self.search } else { self.pill } }
     pub(crate) fn can_prev(&self) -> bool { self.tabs_prev.right > self.tabs_prev.left && self.tab_first > 0 }
     pub(crate) fn can_next(&self) -> bool { self.tabs_next.right > self.tabs_next.left && self.tab_first + self.tab_visible < self.tabs.len() }
 }
@@ -168,14 +170,14 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 }
 
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
+    let sr = SCOPE_RECT.get();
+    if (asking() || searching()) && sr.right > sr.left && inside(&sr, x, y) { return SCOPE; }
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
     for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }
-    let sr = SCOPE_RECT.get();
-    if (asking() || searching()) && sr.right > sr.left && inside(&sr, x, y) { return SCOPE; }
     NONE
 }
 
@@ -206,17 +208,18 @@ pub fn view_menu_anchor() -> Option<POINT> {
     }
 }
 
-/// Puts the address box inside the pill.
+/// One native edit serves both fields. Compact windows have only a search button.
 pub fn place_edit(chrome: HWND) {
     unsafe {
         let Some((edit, dir, n)) = ST.with(|c| c.try_borrow().ok().map(|s| (s.edit, s.dir.clone(), s.tabs.len()))) else { return };
         if edit.is_null() { return; }
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(chrome, &mut r);
-        let p = layout(r.right, n.max(1)).pill;
+        let l = layout(r.right, n.max(1));
+        let p = if asking() { l.query_box() } else { l.pill };
         let eh = sc(20);
-        let right_pad = if asking() || searching() {
-            scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))
+        let right_pad = if asking() {
+            scope_chip_metrics(chrome, &dir, p).map_or(sc(16), |(_, w)| w + sc(16))
         } else {
             sc(16)
         };

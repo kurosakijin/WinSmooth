@@ -201,9 +201,6 @@ pub(super) fn make_menus() {
                 let kind = MF_OWNERDRAW | if id == 0 { MF_SEPARATOR } else { 0 };
                 AppendMenuW(m, kind, id, theme::add_menu_label(&label) as *const u16);
             }
-            if [30, 50].iter().any(|&id| GetMenuState(m, id, MF_BYCOMMAND) != u32::MAX) {
-                theme::mark_checkable_menu(m); // the speeds and Repeat
-            }
             MENUS.with_borrow_mut(|v| v.push(m as isize));
             TITLES.with_borrow_mut(|v| v.push(title));
         }

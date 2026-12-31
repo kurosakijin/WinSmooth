@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    Media,
+    Calendar,
+    Notifications,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -227,7 +230,7 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
-    Mixer,
+    Flight,
     GameShot,
     RecordScreen,
     GamePage(GamePage),
@@ -254,7 +257,6 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
-    Quit,
     RestartExplorer,
 }
 
@@ -418,7 +420,7 @@ pub struct State {
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
-    pub mixer: bool,
+    pub flight_restore: Option<(bool, bool)>,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -533,7 +535,7 @@ impl State {
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
-            mixer: false,
+            flight_restore: None,
             net: Default::default(),
             battery: None,
             screens: vec![],
@@ -571,7 +573,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
+            month: true,
             drafts: Default::default(),
             field: None,
             results: vec![],
@@ -630,6 +632,9 @@ impl State {
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
     pub fn app_name(&self, id: &str) -> String {
+        if id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) || id.ends_with(r"\rust-explorer.exe") || id.ends_with(r"\rs-files.exe") {
+            return "Explorer".into();
+        }
         if let Some(a) = self.app(id) {
             return a.name.clone();
         }

@@ -1,6 +1,7 @@
 //! Left navigation pane context menu and Quick access pin persistence helpers.
 use super::{cmd_label, copy_path_label, more_label, open_cmd, open_label, open_tab_label, open_term, path_text, properties_label, term_label, wt};
 use crate::*;
+use super::{ownership, TAKE_OWNERSHIP};
 
 pub(crate) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
     pins_saved(h, ui::save_pin(path, action), matches!(action, pins::Action::Pin));
@@ -46,6 +47,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
             add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
             if can_make_shortcuts(&[path.to_path_buf()], path) { add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()); }
             if wt().is_some() { add(MENU_TERM, "\u{E756}", term_label()); } else { add(MENU_CMD, "\u{E756}", cmd_label()); }
+            if winrust_common::ownership::personal_item(path) { add(TAKE_OWNERSHIP, "\u{E72E}", ownership::label()); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
         }
         menu::sep(m);
@@ -58,6 +60,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
 fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> windows::core::Result<sh::MenuChoice> {
     let paths = [path.to_path_buf()];
     let mut extra = vec![];
+    if winrust_common::ownership::personal_item(path) { extra.push((TAKE_OWNERSHIP, ownership::label())); }
     // Windows' own item under "Send to" copies the whole folder there (#3818)
     if can_make_shortcuts(&paths, path) { extra.push((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if pinned { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
@@ -107,6 +110,7 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => shortcuts_on_desktop(h, std::slice::from_ref(&path)),
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(&path),
+        Ok(sh::MenuChoice::Custom(TAKE_OWNERSHIP)) => ownership::take(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
         Ok(_) => ui::nav_refresh(), // e.g. a drive was ejected
         Err(_) if pinned_row => unsafe {

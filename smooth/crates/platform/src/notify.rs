@@ -40,6 +40,52 @@ pub enum Cmd {
     Clear,
 }
 
+fn app_sender(id: &str) -> bool {
+    let name = id.to_ascii_lowercase();
+    !name.is_empty() && !name.contains(['\\', '/', '\0']) && !name.starts_with('{') &&
+        !["windows", "systemtoast", "defender", "security", "firewall", "antivirus", "health", "protection",
+          "update", "alarm", "smartscreen", "smartappcontrol", "credential", "authenticator"].iter().any(|s| name.contains(s))
+}
+
+/// Change only the banner preference for apps whose notifications reached our listener.
+pub fn route_banners(notes: &[Note], enabled: bool) {
+    use crate::util::{reg_delete, reg_keys, reg_set_u32, reg_u32};
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER as CU;
+    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+    const SAVED: &str = "WinSmoothPreviousBanner";
+    for id in reg_keys(CU, BASE) {
+        let key = format!(r"{BASE}\{id}");
+        let saved = reg_u32(CU, &key, SAVED);
+        if !enabled {
+            if let Some(previous) = saved {
+                if reg_u32(CU, &key, "ShowBanner") == Some(0) {
+                    match previous {
+                        1 => if reg_set_u32(CU, &key, "ShowBanner", 1).is_err() { continue; },
+                        2 => reg_delete(CU, &key, "ShowBanner"),
+                        _ => continue,
+                    }
+                }
+                reg_delete(CU, &key, SAVED);
+            }
+        } else if saved.is_none() && app_sender(&id) && notes.iter().any(|n| n.aumid.eq_ignore_ascii_case(&id))
+            && reg_u32(CU, &key, "ShowInActionCenter") != Some(0) && reg_u32(CU, &key, "Enabled") != Some(0) {
+            let previous = reg_u32(CU, &key, "ShowBanner").unwrap_or(2);
+            if (1..=2).contains(&previous) && reg_set_u32(CU, &key, SAVED, previous).is_ok()
+                && reg_set_u32(CU, &key, "ShowBanner", 0).is_err() {
+                reg_delete(CU, &key, SAVED);
+            }
+        }
+    }
+}
+
+#[test]
+fn banner_routing_leaves_system_alerts_alone() {
+    for id in ["Windows.SystemToast.SecurityAndMaintenance", "Microsoft.WindowsDefender", "Vendor.Alarm", r"App\Subkey", ""] {
+        assert!(!app_sender(id));
+    }
+    assert!(app_sender("Brave"));
+}
+
 /// The list that Windows itself keeps.
 fn database() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))
@@ -120,12 +166,17 @@ fn still_gone(gone: &mut HashSet<u32>, present: &[u32], cleared: bool) {
     gone.retain(|id| present.contains(id));
 }
 
+fn replaced(a: &Note, b: &Note) -> bool {
+    a.id == b.id && a.at <= b.at && (a.aumid != b.aumid || a.title != b.title || a.body != b.body)
+}
+
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
+        let mut denied = !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join()));
+        if denied {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
@@ -137,10 +188,14 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // Still to be done, if the look right after it fails.
         let (mut cleared, mut forced) = (false, false);
         let mut looks = Looks::default();
+        let mut previous_stamp = None;
+        let mut delay = 0;
         loop {
             // The change event only works for packaged apps, so look every now and then. Every notification
             // there is costs several calls into another process, so ask first whether anything was written.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            let wait = Duration::from_millis(delay);
+            delay = 400;
+            match rx.recv_timeout(wait) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
@@ -157,10 +212,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Err(_) => break,
             }
             // Before the look: what is written during it counts for the next one.
-            if !looks.due(stamp()) {
+            let mark = stamp();
+            let changed = mark != previous_stamp;
+            if !looks.due(mark) {
                 continue;
             }
             if !allowed(l.GetAccessStatus()) {
+                if !denied { post(Event::Denied); }
+                denied = true;
+                delay = 2500;
                 looks.again();
                 continue;
             }
@@ -171,7 +231,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
             still_gone(&mut gone, &ids, cleared);
             cleared = false;
-            if !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
+            if !denied && !changed && !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
                 continue;
             }
             let mut now = match read(&ids, &last) {
@@ -192,15 +252,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 vec![]
             };
             forced = false;
+            previous_stamp = mark;
             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
             // Leave out the ones the user got rid of, so a closed panel stays cleared.
             now.retain(|n| !gone.contains(&n.id));
             now.sort_by_key(|n| std::cmp::Reverse(n.at));
             let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
             // What was there before we started is not news.
-            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
+            let new = seen.as_ref().map_or(vec![], |s| now.iter()
+                .filter(|n| !s.contains(&n.id) || last.iter().any(|old| replaced(old, n)))
+                .map(|n| n.id).collect());
             seen = Some(ids);
-            if now != last {
+            if denied || now != last {
+                denied = false;
                 last = now.clone();
                 post(Event::All(now, new));
             }
@@ -213,6 +277,16 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_reused_toast_id_only_alerts_on_new_content() {
+        let a = Note { id: 42, app: "App".into(), aumid: "App".into(), title: "Status".into(), body: "Queued".into(), at: 10, face: None, link: None };
+        let mut b = a.clone();
+        b.at += 1;
+        assert!(!replaced(&a, &b));
+        b.body = "Ready".into();
+        assert!(replaced(&a, &b));
+        assert!(!replaced(&b, &a));
+    }
     #[test]
     fn cleared_notifications_stay_gone_until_windows_drops_them() {
         let mut gone = HashSet::new();

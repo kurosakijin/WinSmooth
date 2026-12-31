@@ -48,7 +48,7 @@ pub(crate) fn whoami_script(whoami: &str) -> String {
 }
 
 pub(crate) fn install_dir() -> std::path::PathBuf {
-    PathBuf::from(winrust_common::launch::program_files_dir()).join("rs-search")
+    winrust_common::install::suite_root().join("rs-search")
 }
 
 pub(crate) fn system_cache_dir() -> std::path::PathBuf {
@@ -223,7 +223,7 @@ mod tests {
         }
         assert_eq!(std::env::var_os("ProgramFiles").as_deref(), Some(bogus_pf.as_os_str()));
         assert_eq!(std::env::var_os("SystemRoot").as_deref(), Some(bogus_win.as_os_str()));
-        assert_eq!(install_dir(), PathBuf::from(winrust_common::launch::program_files_dir()).join("rs-search"));
+        assert_eq!(install_dir(), winrust_common::install::suite_root().join("rs-search"));
         assert!(!install_dir().starts_with(&bogus_pf));
         assert_eq!(system_cache_dir(), PathBuf::from(winrust_common::launch::windows_dir()).join(r"System32\config\systemprofile\AppData\Local\rs-search"));
         assert!(!system_cache_dir().starts_with(&bogus_win));

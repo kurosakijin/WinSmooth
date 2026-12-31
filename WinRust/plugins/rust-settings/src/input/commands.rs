@@ -36,7 +36,7 @@ unsafe fn program_menu(hwnd: HWND, modify: bool, remove: bool) -> i32 {
         });
         ClientToScreen(hwnd, &mut pt);
         winrust_common::style::menus();
-        let selected = TrackPopupMenu(menu, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RIGHTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, null());
+        let selected = winrust_common::style::commands::track(menu as _, TPM_RIGHTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, hwnd as _);
         DestroyMenu(menu);
         selected
     }
@@ -54,7 +54,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             Cmd::OpenFocus | Cmd::OpenDisk | Cmd::OpenSmooth => {
                 let ok = match cmd {
                     Cmd::OpenDisk => {
-                        let exe = std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"winrust-disk\wiztree.exe");
+                        let exe = winrust_common::install::suite_root().join(r"winrust-disk\wiztree.exe");
                         winrust_common::launch::executable_args(&exe, &[])
                     }
                     _ => smooth_taskbar().is_some_and(|exe| winrust_common::launch::executable_args(
@@ -119,6 +119,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::Startup(scope, name, on) => catalog::startup_change(scope, name, on),
+                    Cmd::ShellStartup(feature, on) => catalog::shell_startup_change(feature, on),
                     Cmd::Printer(name) => catalog::printer_settings(hwnd, name),
                     Cmd::GraphicsPath(path) => catalog::graphics_set(hwnd, path),
                     Cmd::Saver => catalog::saver(hwnd),

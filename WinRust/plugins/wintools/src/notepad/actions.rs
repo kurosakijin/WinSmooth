@@ -122,6 +122,7 @@ pub(super) fn command(id: usize) {
         10 => close_tab(CUR.get()),
         29 => super::closed::reopen(),
         31 => super::format::choose(),
+        106..=109 => super::toolbar::click(id),
         11 => { send(edit(), EM_UNDO, 0, 0); }
         12 => { send(edit(), EM_REDO, 0, 0); }
         13 => replace(),
@@ -157,6 +158,7 @@ pub(super) fn command(id: usize) {
 }
 
 pub(super) const WM_CLOSE_TAB: u32 = WM_APP + 23;
+const WM_CHECK_CAPTION: u32 = WM_APP + 24;
 
 fn tab_index(tab: isize) -> Option<usize> {
     DOCS.with_borrow(|d| d.iter().position(|d| d.tab == tab))
@@ -192,8 +194,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         },
         WM_CREATE => {
             MAIN_H.set(h as isize);
-            set_kind(ctl(h, "BUTTON", "+", BS_PUSHBUTTON as u32, 0, 90), KIND_FLAT_STRIP);
-            for (i, icon) in ["\u{E921}", "\u{E922}", "\u{E8BB}", "\u{E7A7}", "\u{E7A6}", "\u{E721}", "\u{E751}", "\u{E8D2}"].iter().enumerate() {
+            set_kind(ctl(h, "BUTTON", t!("Новая вкладка", "New tab"), BS_PUSHBUTTON as u32, 0, 90), KIND_ICON);
+            super::toolbar::create(h);
+            for (i, icon) in ["\u{E921}", "\u{E922}", "\u{E8BB}"].iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", icon, BS_PUSHBUTTON as u32, 0, 101 + i), KIND_ICON);
             }
             unsafe { SetPropW(h, w("wr-strip").as_ptr(), 1 as HANDLE) };
@@ -212,9 +215,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
                 BAR.set(GetMenu(h) as isize);
-                for i in [1, 2] {
-                    crate::theme::mark_checkable_menu(GetSubMenu(BAR.get() as HMENU, i));
-                }
                 SetMenu(h, std::ptr::null_mut());
             }
             sync_view_menu();
@@ -223,7 +223,16 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             unsafe { DragAcceptFiles(h, 1) };
         }
-        WM_SIZE => layout(),
+        WM_SIZE if wp != SIZE_MINIMIZED as usize => layout(),
+        WM_SHOWWINDOW | WM_EXITSIZEMOVE | WM_DISPLAYCHANGE | WM_SYSCOMMAND => unsafe {
+            let result = DefWindowProcW(h, msg, wp, lp);
+            if (msg == WM_SHOWWINDOW && wp != 0) || matches!(msg, WM_EXITSIZEMOVE | WM_DISPLAYCHANGE)
+                || (msg == WM_SYSCOMMAND && wp & 0xfff0 == SC_RESTORE as usize) {
+                PostMessageW(h, WM_CHECK_CAPTION, 0, 0);
+            }
+            return result;
+        }
+        WM_CHECK_CAPTION => keep_close_visible(h),
         WM_PAINT => paint(h),
         WM_LBUTTONDOWN if super::format::on_names(h, crate::draw::point(lp)) => super::format::choose(),
         WM_NOTIFY if unsafe { (*(lp as *const NMHDR)).code } == RE_SELCHANGE => status_redraw(),
@@ -254,8 +263,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     _ => SC_CLOSE,
                 };
                 unsafe { PostMessageW(h, WM_SYSCOMMAND, cmd as usize, 0); }
-            } else if code == BN_CLICKED && (104..=108).contains(&id) {
-                command([11, 12, 6, 28, 14][id - 104]);
+            } else if code == BN_CLICKED && (104..=115).contains(&id) {
+                super::toolbar::click(id);
                 unsafe { SetFocus(edit()); }
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
                 if id == MENUS + 2 {

@@ -14,7 +14,7 @@ const LIST: f32 = 186.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.todo, Tab::Todo)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -50,10 +50,36 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    (W, (y + PAD - 10.0).min(ctx.h - 24.0))
+}
+
+pub fn calendar_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let h = PAD * 2.0 + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0;
+    (392.0, h.min(ctx.h - 24.0))
+}
+
+pub fn notification_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let fixed = PAD * 2.0 + 36.0 + 12.0 + 44.0;
+    let rows = st.notes.len().clamp(2, 6) as f32;
+    (398.0, (ctx.h - 24.0).min(fixed + rows * row_height(Tab::Notes)))
+}
+
+pub fn notifications(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(36.0);
+    ui.icon_button(head.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Alerts)));
+    ui.text(tr("Notifications"), head, 20.0, 600, c.text);
+    a.cut_top(12.0);
+    if st.notes_denied {
+        let button = a.cut_bottom(36.0);
+        ui.empty(a, g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+        ui.button(button, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+    } else if st.notes.is_empty() {
+        ui.empty(a, g::BELL, tr("No notifications"), tr("Enjoy the quiet"));
+    } else {
+        note_list(ui, a);
     }
-    (W, y.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -118,14 +144,21 @@ pub fn draw(ui: &mut Ui) {
                 }
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
             }
+        } else if on == Tab::Notes {
+            note_list(ui, list);
         } else {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
-    if h.calendar {
-        calendar(ui, a);
-    }
+}
+
+fn note_list(ui: &mut Ui, mut list: Rect) {
+    let mut footer = list.cut_bottom(44.0);
+    footer.cut_top(10.0);
+    let clear = tr("Clear everything");
+    ui.button(footer.cut_right(116.0), None, if clear == "Clear everything" { "Clear all" } else { clear }, Kind::Normal, Act::NotesClear);
+    ui.out.body = Some((list, ui.st.notes.len() as f32 * row_height(Tab::Notes)));
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -141,12 +174,24 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+pub fn player(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(12.0, 12.0);
+    let mut head = a.cut_top(34.0);
+    ui.icon_button(head.cut_right(32.0), g::HOME, tr("Home"), Act::Open(What::Home));
+    ui.text(tr("Music"), head.inset(8.0, 0.0), 14.0, 600, ui.c.text);
+    if ui.st.track.is_some() {
+        media(ui, a);
+    } else {
+        ui.empty(a, g::PLAY, tr("Nothing is playing"), "");
+    }
+}
+
 fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
     let open = player_target(st, &t.app);
-    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    ui.p.fill(r, 8.0, c.card);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
     match &st.cover {
@@ -265,7 +310,7 @@ fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
-        Tab::Notes => 62.0,
+        Tab::Notes => 110.0,
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {
@@ -278,9 +323,9 @@ pub fn ago(st: &State, utc: i64) -> String {
     }
 }
 
-pub fn body(ui: &mut Ui) {
+pub fn body(ui: &mut Ui, notifications: bool) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
+    let Some(t) = (if notifications { Some(Tab::Notes) } else { tab(st) }) else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {
@@ -335,23 +380,28 @@ pub fn body(ui: &mut Ui) {
         Tab::Notes => {
             for n in &st.notes {
                 let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
-                r.cut_left(8.0);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                r.cut_bottom(8.0);
+                ui.p.fill(r, 9.0, c.card);
+                ui.spot(r, &format!("{}: {}. {}", n.app, n.title, n.body), 9.0, Act::NoteOpen(n.id));
+                let mut head = r.inset(9.0, 5.0).cut_top(28.0);
+                ui.sender(n, head.cut_left(26.0).center(18.0, 18.0));
+                head.cut_left(5.0);
+                ui.icon_button(head.cut_right(28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                head.cut_right(8.0);
+                ui.right(&ago(st, n.at), head.cut_right(74.0), 11.5, 400, c.faint);
+                ui.text(&n.app, head, 12.0, 400, c.dim);
+                let mut content = r.inset(14.0, 0.0);
+                content.cut_top(35.0);
+                content.cut_bottom(9.0);
+                if !n.title.is_empty() { ui.text(&n.title, content.cut_top(21.0), 13.5, 600, c.text); }
+                ui.p.text(&n.body.replace('\n', " "), content, smooth_compose::TextStyle { size: 12.5, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+pub fn calendar(ui: &mut Ui) {
+    let mut a = ui.p.area().inset(PAD, PAD);
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();

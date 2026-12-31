@@ -367,6 +367,11 @@ impl Glass {
         self.anchor.get()
     }
     /// Fade and scale in from the point nearest its owner.
+    pub fn fade_in(&self, time: Duration) -> Result<()> {
+        self.show()?;
+        if time.is_zero() { return Ok(()); }
+        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
+    }
     pub fn pop_in(&self, from: (f32, f32), time: Duration) -> Result<()> {
         self.show()?;
         if time.is_zero() {

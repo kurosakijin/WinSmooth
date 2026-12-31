@@ -47,6 +47,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         viewmode::append(views);
         menu::submenu(menu, "\u{E890}", viewmode::title(), views);
         start_dir::append(menu, &dir);
+        viewmode::options::append(menu);
         crate::workspace::append(menu);
         match menu::track(h, menu) as usize {
             0 => {}
@@ -69,7 +70,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let mut apps = super::app_menu::Menu::default();
     // One row per family: two kinds of "new", five ways to open a terminal here, six switches of how the desktop looks.
     // A column of nineteen equal rows is read from the top every time; each family is a submenu now.
-    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
+    let disk = Some(winrust_common::install::suite_root().join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
     let paste_lbl = t!("Вставить", "Paste", ar: "لصق", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити", pl: "Wklej");
     let new = CreatePopupMenu();
     let choices = newfile::populate(new);
@@ -132,7 +133,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(options, 49, "\u{E8B7}", t!("Открывать .zip файлы приложением по умолчанию", "Open .zip files with the default app", ar: "فتح ملفات .zip بالتطبيق الافتراضي", ja: ".zip ファイルを既定のアプリで開く", pt: "Abrir arquivos .zip com o aplicativo padrão", zh: "使用默认应用打开 .zip 文件", cs: "Otevírat soubory .zip ve výchozí aplikaci", es: "Abrir archivos .zip con la aplicación predeterminada", de: ".zip-Dateien mit der Standard-App öffnen", fr: "Ouvrir les fichiers .zip avec l’application par défaut", tr: ".zip dosyalarını varsayılan uygulamayla aç", tw: "使用預設應用程式開啟 .zip 檔案", ko: "기본 앱으로 .zip 파일 열기", uk: "Відкривати .zip файли програмою за замовчуванням", pl: "Otwieraj pliki .zip w domyślnej aplikacji"), zip_default_app());
         menu::item(options, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
         menu::item(options, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
-        menu::submenu(m, "\u{E713}", "Folder options", options);
+        viewmode::options::append(m);
+        menu::submenu(m, "\u{E712}", t!("Дополнительно", "More folder settings"), options);
         selmenu::append(m);
         if can_calc_folder_sizes(&cur_dir()) && ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).any(|r| r.dir && !r.hdr)) {
             menu::item(m, 46, "\u{E9D9}", calc_all_sizes_label(), false);
@@ -235,7 +237,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
 56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
-        _ if (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if id as usize == viewmode::options::OPEN || (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),

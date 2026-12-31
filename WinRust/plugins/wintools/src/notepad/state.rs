@@ -187,10 +187,29 @@ pub(super) fn drop_editor_font() {
 }
 
 // tabs on top, then the menu row, the text, the status line
-pub(super) const STRIP: i32 = 42;
-pub(super) const ROW: i32 = 40;
-pub(super) const STATUS: i32 = 30;
+pub(super) const STRIP: i32 = 38;
+pub(super) const ROW: i32 = 32;
+pub(super) const STATUS: i32 = 31;
 pub(super) const MENUS: usize = 91; // 91..=93
+
+pub(super) fn keep_close_visible(h: HWND) {
+    unsafe {
+        if IsIconic(h) != 0 || IsZoomed(h) != 0 || IsWindowVisible(h) == 0 { return; }
+        let mut window: RECT = std::mem::zeroed();
+        let mut close: RECT = std::mem::zeroed();
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h,&mut window) == 0 || GetWindowRect(GetDlgItem(h,103),&mut close) == 0
+            || GetMonitorInfoW(MonitorFromRect(&close, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0 { return; }
+        let work = monitor.rcWork;
+        let dx = (work.left - close.left + px(92)).max(0).min(work.right - close.right);
+        let dy = (work.top - close.top).max(0).min(work.bottom - close.bottom);
+        if dx != 0 || dy != 0 {
+            SetWindowPos(h, std::ptr::null_mut(), window.left + dx, window.top + dy, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
+        }
+    }
+}
 
 pub(super) fn layout() {
     let h = main_h();
@@ -198,30 +217,36 @@ pub(super) fn layout() {
     let docs = DOCS.with_borrow(Clone::clone);
     let (strip, row, status) = (px(STRIP), px(ROW), px(STATUS));
     let plus = px(38);
-    let room = (cx - px(42 + 3 * 46 + 26) - plus).max(px(32));
-    let width = (room / docs.len().max(1) as i32).clamp(px(86), px(224)).min(room);
+    let room = cx - px(48 + 3 * 46 + 6) - plus;
+    let overflow = docs.len() as i32 * px(80) > room;
+    let arrow = if overflow { px(36) } else { 0 };
+    let room = (room - 2 * arrow).max(1);
+    let width = (room / docs.len().max(1) as i32).clamp(px(80), px(240)).min(room);
     let count = (room / width).max(1) as usize;
     let first = CUR.get().saturating_sub(count - 1).min(docs.len().saturating_sub(count));
     for (i, d) in docs.iter().enumerate() {
         let visible = (first..first + count).contains(&i);
-        if visible { place(d.tab as HWND, px(42) + (i - first) as i32 * width, px(6), width - px(2), strip - px(6)); }
+        if visible { place(d.tab as HWND, px(48) + arrow + (i - first) as i32 * width, px(7), width, strip - px(7)); }
         unsafe { ShowWindow(d.tab as HWND, if visible { SW_SHOWNA } else { SW_HIDE }); }
-        place(d.edit as HWND, 0, strip + row + 1, cx, (cy - strip - row - 1 - status).max(1));
+        place(d.edit as HWND, 0, strip + row + px(10), cx, (cy - strip - row - status - px(10)).max(1));
     }
     let child = |i| unsafe { GetDlgItem(h, i) };
-    place(child(90), px(44) + docs.len().min(count) as i32 * width, px(8), plus - px(6), strip - px(12));
+    let end = px(48) + arrow + docs.len().min(count) as i32 * width;
+    for (id, x) in [(113, px(48)), (114, end)] {
+        place(child(id), x, px(8), arrow, strip - px(10));
+        unsafe { ShowWindow(child(id), if overflow { SW_SHOWNA } else { SW_HIDE }); }
+    }
+    place(child(90), end + arrow + px(4), px(8), px(30), px(28));
     for i in 0..3 {
-        place(child(101 + i), cx - px(46) * (3 - i), 0, px(46), px(32));
-        place(child(MENUS as i32 + i), px(6 + i * 62), strip + px(4), px(60), row - px(8));
+        unsafe {
+            SetWindowPos(child(101 + i), HWND_TOP, cx - px(46) * (3 - i), 0, px(46), px(32),
+                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+        }
+        place(child(MENUS as i32 + i), px(3 + i * 52), strip + px(2), px(52), row - px(4));
     }
     let max = unsafe { IsZoomed(h) } != 0;
     set_text(child(102), if max { "\u{E923}" } else { "\u{E922}" });
-    for i in 0..5 {
-        let b = child(104 + i);
-        let x = cx - px(44 + (4 - i) * 38 + if i < 2 { 10 } else { 0 });
-        place(b, x, strip + px(3), px(34), row - px(6));
-        unsafe { ShowWindow(b, if x > px(197) { SW_SHOWNA } else { SW_HIDE }); }
-    }
+    super::toolbar::layout(h, cx);
     unsafe { InvalidateRect(h, std::ptr::null(), 0) };
 }
 
@@ -266,35 +291,40 @@ pub(super) fn paint(h: HWND) {
     let parts = status_parts();
     draw::paint(h, |dc, r| {
         let p = pal();
-        draw::fill(dc, &r, p.bg);
+        draw::fill(dc, &r, theme::pad_bar());
         draw::fill(dc, &RECT { bottom: px(STRIP), ..r }, theme::strip());
-        draw::icon(dc, px(13), px(12), px(20));
-        if r.right > px(422) {
-            draw::fill(dc, &RECT { left: r.right - px(125), right: r.right - px(125) + 1, top: px(STRIP + 11), bottom: px(STRIP + 29) }, p.line);
-        }
-        let y = px(STRIP) + px(ROW);
-        draw::fill(dc, &RECT { top: y, bottom: y + 1, ..r }, p.line);
+        draw::fill(dc, &RECT { top: px(STRIP + ROW), bottom: px(STRIP + ROW + 10), ..r }, theme::pad_paper());
+        let icon = |x, y, w, h| RECT { left: px(x), top: px(y), right: px(x+w), bottom: px(y+h) };
+        draw::round(dc, &icon(18, 15, 12, 15), px(2), 0xe7c54c, None);
+        for x in [20, 23, 26] { draw::fill(dc, &icon(x, 14, 1, 3), 0x8b6842); }
+        for y in [19, 21, 23, 25] { draw::fill(dc, &icon(20, y, 8, 1), 0x855118); }
+        draw::fill(dc, &icon(19, 28, 10, 1), 0xfff6e5);
         let s = RECT { top: r.bottom - px(STATUS), ..r };
-        draw::fill(dc, &RECT { bottom: s.top + 1, ..s }, p.line);
         let Some([pos, count, zoom, eol, enc]) = parts else { return };
         let f = Font::new("Segoe UI", 9, 400);
-        let one = DT_SINGLELINE | DT_VCENTER;
-        let mut x = px(16);
-        for part in [pos, count] {
-            let w = draw::width(dc, &part, &f);
-            if x + w > s.right - px(250) { break; }
-            draw::text(dc, &part, RECT { left: x, right: x + w + px(2), ..s }, p.dim, &f, DT_LEFT | one);
-            x += w + px(32);
-        }
-        let mut x = s.right - px(16);
-        for (i, part) in [enc, eol, zoom].iter().enumerate() {
-            let w = draw::width(dc, part, &f);
-            draw::text(dc, part, RECT { left: x - w - px(2), right: x, ..s }, p.dim, &f, DT_RIGHT | one);
-            x -= w + px(16);
-            if i < 2 { format::SPOT.set(x) }
-            if i < 2 {
-                draw::fill(dc, &RECT { left: x, right: x + 1, top: s.top + px(8), bottom: s.bottom - px(7) }, p.line);
-                x -= px(16);
+        let cell = |x, end, label: &str| {
+            if x > 0 {
+                draw::fill(dc, &RECT { left: x, right: x+1, top: s.top+px(8), bottom: s.bottom-px(7) }, crate::anim::mix(theme::pad_bar(), p.text, 0.10));
+            }
+            draw::text(dc, label, RECT { left: x + px(if x == 0 { 22 } else { 10 }), right: end - px(5), ..s },
+                crate::anim::mix(theme::pad_bar(), p.text, 0.84), &f, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        };
+        let wide = r.right >= px(756);
+        let encoding = r.right - px(if wide { 144 } else { 84 });
+        let ends = encoding - px(if wide { 168 } else { 113 });
+        let percent = ends - px(62);
+        format::SPOT.set(ends);
+        cell(encoding, r.right, &enc);
+        cell(ends, encoding, &eol);
+        cell(percent, ends, &zoom);
+        let split = (draw::width(dc, &pos, &f) + px(42)).max(px(96)).min(percent);
+        cell(0, split, &pos);
+        if percent - split >= px(102) {
+            let mode = (split + px(208)).min(percent);
+            cell(split, mode, &count);
+            if percent - mode > px(85) {
+                let markdown = doc().path.as_ref().and_then(|p| p.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+                cell(mode, percent, if markdown { "Markdown" } else { winrust_common::t!("Обычный текст", "Plain text") });
             }
         }
     });

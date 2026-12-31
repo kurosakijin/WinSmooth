@@ -120,7 +120,12 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     caption::background(dc, cr);
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
-    if l.search.right - l.search.left > sc(40) {
+    let separate = l.split_search();
+    let focused = !edit.is_null() && GetFocus() == edit;
+    let query_focus = focused && asking();
+    let address_focus = focused && !(separate && asking());
+    let searching = SEARCHING.with_borrow(|s| s.clone());
+    if separate {
         fill(dc, rc(0, sc(84), cr.right, cr.bottom), mix(pal().bg, pal().text, 0.032), 0);
         fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0);
         for r in [l.cmds.first(), l.cmds.get(5)].into_iter().flatten() {
@@ -203,12 +208,11 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
-        if k == SEARCH && r.right - r.left > sc(40) {
-            fill(dc, r, mix(pill(), pal().hover, hv(k, hot == k)), sc(20));
+        if k == SEARCH && separate {
+            let base = mix(pill(), pal().hover, hv(k, hot == k && !query_focus));
+            fill(dc, r, mix(pal().line, pal().accent, hv(2001, query_focus)), sc(18));
+            fill(dc, rc(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), if query_focus { pill() } else { base }, sc(17));
             text(dc, g, rc(r.left, r.top, r.left + sc(38), r.bottom), pal().dim, DT_CENTER);
-            SelectObject(dc, f_txt);
-            text(dc, tip_text(SEARCH), rc(r.left + sc(38), r.top, r.right - sc(8), r.bottom), pal().dim, DT_LEFT);
-            SelectObject(dc, f_glyph);
             continue;
         }
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(16), hot == k); }
@@ -243,20 +247,21 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     }
 
     // address pill: accent outline while it is being edited
-    let focused = !edit.is_null() && GetFocus() == edit;
-    let f = hv(2000, focused);
+    let f = hv(2000, address_focus);
     fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(18));
     fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
     SelectObject(dc, f_glyph);
-    let searching = SEARCHING.with_borrow(|s| s.clone());
-    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
-    let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
-        let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
+    let address_label = searching.as_ref().filter(|_| recent() || !separate);
+    let icon = if recent() && !asking() { "\u{E823}" } else if !separate && (asking() || searching.is_some()) { "\u{E721}" } else { "\u{E838}" };
+    text(dc, icon, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(36), l.pill.bottom), pal().dim, DT_CENTER);
+    let field = l.query_box();
+    let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir, field) {
+        let sr = rc((field.right - sc(6) - chip_w).max(field.left + sc(44)), field.top + sc(5), field.right - sc(6), field.bottom - sc(5));
         SCOPE_RECT.set(sr);
         let chip_base = mix(pill(), pal().text, 0.08);
         fill(dc, sr, chip_base, sc(8));
         glow(dc, SCOPE, sr, chip_base, pal().hover, sc(8), hot == SCOPE);
-        SelectObject(dc, f_chip);
+        SelectObject(dc, if chip_w == sc(26) { f_small } else { f_chip });
         text(dc, &chip_label, sr, if hot == SCOPE { pal().text } else { pal().accent }, DT_CENTER);
         sr
     } else {
@@ -267,10 +272,16 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
     let mut drops = vec![];
-    if !focused {
-        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
+    let query_end = if sr.right > sr.left { sr.left - sc(8) } else { field.right - sc(12) };
+    if separate && !query_focus {
+        let q = searching.as_deref().filter(|_| !recent());
+        SelectObject(dc, f_txt);
+        text(dc, q.unwrap_or_else(|| tip_text(SEARCH)), rc(field.left + sc(40), field.top, query_end, field.bottom), if q.is_some() { pal().text } else { pal().dim }, DT_LEFT);
+    }
+    if !address_focus {
+        let (x0, x1) = (l.pill.left + sc(40), if separate { l.pill.right - sc(12) } else { query_end });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
-        if let Some(q) = &searching {
+        if let Some(q) = address_label {
             SelectObject(dc, f_txt);
             text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {

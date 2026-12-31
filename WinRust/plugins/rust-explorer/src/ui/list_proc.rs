@@ -211,7 +211,8 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
                     let mut r: RECT = std::mem::zeroed();
                     GetClientRect(hdr, &mut r);
-                    r.left = widths_now(h).iter().sum();
+                    let count = SendMessageW(hdr, HDM_GETITEMCOUNT, 0, 0);
+                    r.left = (0..count.max(0) as usize).map(|i| SendMessageW(h, LVM_GETCOLUMNWIDTH, i, 0) as i32).sum();
                     fill_rect_solid(nm.hdc, &r, pal().bg);
                     CDRF_DODEFAULT as isize
                 }

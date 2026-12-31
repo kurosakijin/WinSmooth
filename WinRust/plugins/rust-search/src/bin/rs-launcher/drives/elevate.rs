@@ -28,7 +28,7 @@ fn user_sid() -> Option<String> {
 // None is a cancelled UAC prompt. Waiting here never blocks typing or file results.
 pub(super) fn request(h: HWND, drive: char) -> Option<bool> {
     let Some(sid) = user_sid() else { return Some(false) };
-    let path = std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join(r"rs-search\rs.exe");
+    let path = winrust_common::install::suite_root().join(r"rs-search\rs.exe");
     if !drive.is_ascii_uppercase() || !path.is_file() { return Some(false); }
     let Ok(_com) = coverage::com() else { return Some(false) };
     let (verb, exe, args) = (wide("runas"), wide(&path.to_string_lossy()), wide(&format!("--add-index {drive} {sid}")));

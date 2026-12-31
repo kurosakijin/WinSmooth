@@ -16,7 +16,7 @@ impl Drop for Surface {
 #[ignore = "Shows a fullscreen D3D11 paddle game and saves one local recording"]
 fn live_fullscreen_game() {
     let exe = std::env::var_os("WINSMOOTH_TEST_RECORDER").map(std::path::PathBuf::from).unwrap_or_else(||
-        std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join(r"wintools\wintools.exe"));
+        winrust_common::install::suite_root().join(r"wintools\wintools.exe"));
     assert!(exe.is_file() && !game_recording(false));
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
@@ -113,7 +113,7 @@ fn live_fullscreen_game() {
 #[ignore = "Requires the local Half-Life intro map running fullscreen"]
 fn live_half_life_capture() {
     let exe = std::env::var_os("WINSMOOTH_TEST_RECORDER").map(std::path::PathBuf::from).unwrap_or_else(||
-        std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join(r"wintools\wintools.exe"));
+        winrust_common::install::suite_root().join(r"wintools\wintools.exe"));
     assert!(exe.is_file() && !game_recording(false));
     unsafe {
         CoInitializeEx(None,COINIT_MULTITHREADED).ok().unwrap();

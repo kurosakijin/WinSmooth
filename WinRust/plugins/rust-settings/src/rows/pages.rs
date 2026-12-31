@@ -302,7 +302,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
 }
 
 fn bar_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(winrust_common::launch::program_files_dir()).join("topbar")
+    winrust_common::install::suite_root().join("topbar")
 }
 
 pub(crate) fn smooth_taskbar() -> Option<std::path::PathBuf> {

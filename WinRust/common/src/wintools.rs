@@ -203,7 +203,7 @@ impl WtSelection {
 
 /// Default path of `enabled-tools.txt` in `Program Files\wintools\`.
 pub fn selection_path() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir()).join("wintools").join(SELECTION_FILE)
+    crate::install::suite_root().join("wintools").join(SELECTION_FILE)
 }
 
 /// Load a saved selection from `path`. If the file does not exist (legacy install), defaults to [`WtSelection::ALL`].

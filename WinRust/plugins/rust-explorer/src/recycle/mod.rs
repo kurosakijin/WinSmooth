@@ -1,6 +1,6 @@
 //! rust-explorer --bin: the Recycle Bin window. It reads the bin itself ($Recycle.Bin\<user SID>\$I* on every local drive)
 //! and restores / deletes by moving or removing the $R files, so it works without Explorer. It looks like the file
-//! manager: a painted header (bin icon, title, summary, search box, pill buttons) over a list whose rows are drawn by hand.
+//! manager: a command bar and searchable details list with a status line.
 #![allow(unsafe_op_in_unsafe_fn)] // Win32 calls throughout, as in main.rs
 
 mod follow;
@@ -21,8 +21,10 @@ pub(super) const RESTORE: usize = 101;
 pub(super) const DELETE: usize = 102;
 pub(super) const RESTORE_ALL: usize = 103;
 pub(super) const EMPTY: usize = 104;
-pub(super) const BTNS: [usize; 4] = [RESTORE, DELETE, RESTORE_ALL, EMPTY];
-pub(super) const HEAD_H: i32 = 136;
+pub(super) const REFRESH: usize = 105;
+pub(super) const BTNS: [usize; 4] = [EMPTY, RESTORE_ALL, RESTORE, DELETE];
+pub(super) const HEAD_H: i32 = 102;
+pub(super) const FOOT_H: i32 = 28;
 pub(super) const EDIT_ID: usize = 200;
 pub(super) const WM_MOUSELEAVE: u32 = 0x02A3;
 pub(super) const WM_BIN_LOADED: u32 = WM_APP + 50; // loader worker -> UI: wp = generation, lp = Box<Vec<Item>>

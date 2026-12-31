@@ -6,6 +6,8 @@ use super::*;
 mod extensions;
 mod launch;
 mod nav;
+mod ownership;
+const TAKE_OWNERSHIP: u32 = 0x9022;
 pub(super) use launch::*;
 pub(super) use nav::*;
 
@@ -129,6 +131,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         } else {
             DestroyMenu(transfer);
         }
+        reuse(TAKE_OWNERSHIP, "\u{E72E}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
         menu::sep(m);
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
@@ -244,6 +247,9 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
+    if matches!(paths, [p] if winrust_common::ownership::personal_item(p)) {
+        extra.push((TAKE_OWNERSHIP, ownership::label()));
+    }
     let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
@@ -261,7 +267,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             0 => return,
             MENU_MORE => {
                 let more: Vec<_> = extra.iter().copied().filter(|(id, _)| {
-                    matches!(*id, MENU_CMD_ADMIN | MENU_PS_ADMIN)
+                    matches!(*id, MENU_CMD_ADMIN | MENU_PS_ADMIN | TAKE_OWNERSHIP)
                         || (*id == MENU_CMD && extra.iter().any(|e| e.0 == MENU_TERM))
                 }).collect();
                 sh::show_more(h, paths, &more, at, true)
@@ -313,6 +319,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
         }
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => shortcuts_on_desktop(h, paths),
+        Ok(sh::MenuChoice::Custom(TAKE_OWNERSHIP)) if paths.len() == 1 => ownership::take(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties_many(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),

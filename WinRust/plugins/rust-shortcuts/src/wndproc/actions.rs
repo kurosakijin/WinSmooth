@@ -112,7 +112,7 @@ pub(super) unsafe fn show_row_menu(hwnd: HWND, act: Action, x: i32, y: i32) {
     let mut pt = POINT { x, y };
     ClientToScreen(hwnd, &mut pt);
     winrust_common::style::menus();
-    let cmd = TrackPopupMenu(m, windows_sys::Win32::UI::WindowsAndMessaging::TPM_NOANIMATION | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+    let cmd = winrust_common::style::commands::track(m as _, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd as _);
     DestroyMenu(m);
     match cmd {
         1 => start_recording(hwnd, act),

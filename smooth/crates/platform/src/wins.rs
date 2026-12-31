@@ -125,8 +125,26 @@ fn owner_of(h: HWND) -> Owner {
                 GetWindowThreadProcessId(c, Some(&mut pid));
             }
         }
-        Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe: process_path(pid).unwrap_or_default(), pid }
+        let mut exe = process_path(pid).unwrap_or_default();
+        if let Some(installed) = updated_program(&exe).filter(|p| std::path::Path::new(p).is_file()) {
+            exe.truncate(installed.len());
+        }
+        Owner { aumid: window_aumid(h).or_else(|| process_aumid(pid)).unwrap_or_default(), exe, pid }
     }
+}
+
+fn updated_program(path: &str) -> Option<&str> {
+    let lower = path.to_ascii_lowercase();
+    let (base, suffix) = lower.rsplit_once(".exe.pre-")?;
+    let (kind, stamp) = suffix.strip_suffix(".bak")?.rsplit_once('-')?;
+    (matches!(kind, "shell-tools" | "catalog" | "apps") && stamp.len() == 14 && stamp.bytes().all(|c| c.is_ascii_digit()))
+        .then(|| &path[..base.len() + 4])
+}
+
+#[test]
+fn live_update_uses_the_installed_program_for_task_identity() {
+    assert_eq!(updated_program(r"C:\Apps\Explorer.exe.pre-shell-tools-20261231090909.bak"), Some(r"C:\Apps\Explorer.exe"));
+    assert_eq!(updated_program(r"C:\Apps\Other.exe.pre-example.bak"), None);
 }
 
 impl Lister {
@@ -156,6 +174,9 @@ impl Lister {
                 let mut o=entry.clone();
                 let cls = class(h);
                 if let Some(id) = crate::viewers::window_id(&cls, &o.exe) { o.aumid = id.to_owned(); }
+                else if cls.starts_with("wintools-") && (o.exe.is_empty() || o.exe.to_ascii_lowercase().ends_with(r"\wintools\wintools.exe")) {
+                    o.aumid.clone_from(&cls);
+                }
                 if is_shell_overlay(&cls, &o.exe) || start_identity(&o.aumid) {
                     return None;
                 }
@@ -605,7 +626,7 @@ fn live_game_bar_capture() {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     use std::time::Instant;
     let exe = std::env::var_os("WINSMOOTH_TEST_RECORDER").map(std::path::PathBuf::from).unwrap_or_else(||
-        std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap()).join(r"wintools\wintools.exe"));
+        winrust_common::install::suite_root().join(r"wintools\wintools.exe"));
     assert!(exe.is_file() && !game_recording(false));
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();

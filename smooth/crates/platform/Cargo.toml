@@ -8,6 +8,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+winrust-common = { path = "../../../WinRust/common" }
 smooth-core.workspace = true
 windows.workspace = true
 windows-core.workspace = true

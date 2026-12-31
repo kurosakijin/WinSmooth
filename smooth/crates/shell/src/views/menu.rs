@@ -159,6 +159,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                i(if st.cfg.bar.locked { g::CHECK } else { NONE }, "Lock the taskbar", Act::Set(std::rc::Rc::new(|c| c.bar.locked ^= true))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 if smooth_platform::util::rust_shell() {
@@ -166,8 +167,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 } else {
                     i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer)
                 },
-                None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
         }
@@ -277,7 +276,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
-        ui.spot(r, &i.label, 11.0, i.act);
+        ui.spot(r.inset(0.0, 1.0), &i.label, 5.0, i.act);
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
         let place = q.cut_left(16.0);

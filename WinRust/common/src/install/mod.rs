@@ -1,4 +1,4 @@
-//! Shared WinRust installation paths and metadata (`%ProgramFiles%\WinRust`, `version.txt`, and HKLM Uninstall metadata).
+//! Shared installation paths and metadata.
 use crate::t;
 use std::{
     fs,
@@ -11,6 +11,37 @@ mod notify;
 mod stale;
 mod transition;
 mod updates;
+
+/// Keep each installation together, including its rollback journal and self-updater.
+pub fn suite_root() -> PathBuf {
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let current = PathBuf::from(crate::launch::windows_dir()).join("WinSmooth");
+        let legacy = PathBuf::from(crate::launch::program_files_dir());
+        choose_root(current, legacy, |path| path.is_file())
+    }).clone()
+}
+
+fn choose_root(current: PathBuf, legacy: PathBuf, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let installed = |root: &Path| [
+        r"WinRust\WinRust.exe", r"rust-explorer\rs-shell.exe", r"topbar\smooth.exe",
+        r"rust-settings\rust-settings.exe", r"rs-search\rs.exe", r"wintools\wintools.exe",
+        r"topbar\topbar.exe", r"rtaskmgr\rtaskmgr.exe", r"winrust-files\rs-files.exe",
+        r"winrust-disk\wiztree.exe", r"photoview\photoview.exe", r"rust-shortcuts\rust-shortcuts.exe",
+    ].iter().any(|p| exists(&root.join(p)));
+    if !installed(&current) && installed(&legacy) { legacy } else { current }
+}
+
+#[test]
+fn setup_keeps_old_installations_together_and_prefers_the_new_shell() {
+    let current = PathBuf::from(r"D:\Windows\WinSmooth");
+    let old = PathBuf::from(r"D:\Program Files");
+    let select = |files: &[PathBuf]| choose_root(current.clone(), old.clone(), |p| files.iter().any(|f| f == p));
+    assert_eq!(select(&[]), current);
+    let previous = old.join(r"WinRust\WinRust.exe");
+    assert_eq!(select(std::slice::from_ref(&previous)), old);
+    assert_eq!(select(&[previous, current.join(r"rust-explorer\rs-shell.exe")]), current);
+}
 
 pub fn smooth_running() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
@@ -57,7 +88,7 @@ pub const ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Unins
 
 /// `%ProgramFiles%\WinRust`, where the installed `WinRust.exe` and its update markers live.
 pub fn home() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir()).join("WinRust")
+    crate::install::suite_root().join("WinRust")
 }
 
 /// `%ProgramFiles%\WinRust\WinRust.exe`.
@@ -72,7 +103,7 @@ pub fn updater_exe() -> PathBuf {
 
 /// `%ProgramFiles%\rust-settings\rust-settings.exe`.
 pub fn settings_exe() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir())
+    crate::install::suite_root()
         .join("rust-settings")
         .join("rust-settings.exe")
 }
@@ -224,7 +255,7 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
 
 /// Returns `(id, label)` for every WinRust component currently installed under `%ProgramFiles%`.
 pub fn installed_components() -> Vec<(&'static str, &'static str)> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
+    let pf = crate::install::suite_root();
     installed_components_in(&pf)
 }
 

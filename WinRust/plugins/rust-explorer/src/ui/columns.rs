@@ -74,12 +74,20 @@ pub(crate) fn column_widths(avail: i32, want: [i32; 3], min: [i32; 3], min_name:
     [name, rest[0], rest[1], rest[2]]
 }
 
-/// Name column takes what the other three leave, so the list never needs a horizontal scrollbar (Recycle Bin).
+/// Keep the Recycle Bin name visible as secondary columns shrink.
 pub unsafe fn fit_columns(list: HWND) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
-    let rest: i32 = (1..4).map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).sum();
-    SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, (cr.right - rest).max(sc(200)) as isize);
+    let width = cr.right;
+    if width <= 0 { return; }
+    let mut rest = 0;
+    let date = if width < sc(720) { 27 } else { 19 };
+    for (i, (share, cap, threshold)) in [(31, 380, 0), (date, 190, 0), (11, 110, 0), (13, 160, 720)].into_iter().enumerate() {
+        let w = if width < sc(threshold) { 0 } else { (width * share / 100).min(sc(cap)) };
+        SendMessageW(list, LVM_SETCOLUMNWIDTH, i+1, w as isize);
+        rest += w;
+    }
+    SendMessageW(list, LVM_SETCOLUMNWIDTH, 0, (width - rest) as isize);
 }
 
 /// The native list already excludes its scrollbar from the client rectangle.

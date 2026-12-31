@@ -1,6 +1,7 @@
 //! rust-explorer: the views of a folder window, named as in Explorer: extra large, large, medium and small icons, details.
 
 use super::*;
+pub(crate) mod options;
 
 /// The picture of "Small icons": a 16 px icon with the name beside it, no thumbnail.
 pub(super) const SMALL: i32 = 16;
@@ -116,6 +117,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(show, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(show, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
         menu::submenu(m,"\u{E890}",t!("Показать","Show"),show);
+        options::append(m);
         ownstyle::append(m);
     }
 }
@@ -129,6 +131,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
+    if id == options::OPEN { return options::show(h); }
     if id == APPLY_ALL {
         if can_apply_all() {
             navigate::zoom::discard_pending_save(h);

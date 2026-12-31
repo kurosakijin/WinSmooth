@@ -355,7 +355,11 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
-            let devices = matches!(cmd, Cmd::Devices);
+            let devices = matches!(cmd, Cmd::Devices | Cmd::BluetoothPower(_));
+            if matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_)) {
+                last = None;
+                later(&own, 1000, Cmd::Refresh);
+            }
             match cmd {
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
@@ -402,6 +406,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
             if net.wifi != Some(true) {
                 pending = None;
+                net.networks.clear();
+                net.failed = None;
+                net.blocked = false;
             } else if scan && pending.is_none() {
                 if let Some(w) = Wlan::open() {
                     w.read(&mut net);

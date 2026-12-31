@@ -24,16 +24,18 @@ pub fn night_text() -> String {
 /// Switches the filter: the helper starts (and starts with Windows) while it is on, and puts the colours back when it is off.
 pub fn set_night(k: u32) {
     sys::set_hkcu_dword(NIGHT, "Kelvin", k);
+    let internal = winrust_common::settings::rust_shell();
+    if internal { winrust_common::startup::ShellFeature::NightLight.set(k > 0); }
     if k > 0 {
         // the strength chosen last: the bar's Night light tile turns the filter back on at it, not at a fixed 4800 K
         sys::set_hkcu_dword(NIGHT, "LastKelvin", k);
         if let Ok(exe) = std::env::current_exe() {
-            sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display()));
+            if !internal { sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display())); }
             use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn();
         }
-    } else {
-        sys::set_hkcu_string(RUN, "WinRustNightLight", "");
+    } else if !internal {
+        winrust_common::reg::delete_value(&format!(r"HKCU\{RUN}"), "WinRustNightLight");
     }
 }
 

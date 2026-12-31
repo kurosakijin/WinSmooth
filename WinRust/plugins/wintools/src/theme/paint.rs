@@ -6,44 +6,35 @@ use windows_sys::Win32::{
 };
 use winrust_common::style::{self, pal};
 
-pub(super) fn draw_menu(d: &DRAWITEMSTRUCT) {
+pub(super) fn draw_menu(h: HWND, d: &DRAWITEMSTRUCT) {
+    let (text, title) = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
+    if !title {
+        unsafe { style::commands::draw(h, d, &text, false) };
+        return;
+    }
     let p = pal();
-    let (text, gutter) = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
     let hot = d.itemState & (ODS_SELECTED | ODS_HOTLIGHT) != 0;
-    let checked = d.itemState & ODS_CHECKED != 0;
-    fill(d.hDC, &d.rcItem, p.bg);
-    if hot {
-        let r = RECT { left: d.rcItem.left + px(2), right: d.rcItem.right - px(2), ..d.rcItem };
-        draw::round(d.hDC, &r, px(12), p.active, None);
-    }
-    if text.is_empty() {
-        let mid = (d.rcItem.top + d.rcItem.bottom) / 2;
-        return fill(d.hDC, &RECT { top: mid, bottom: mid + 1, ..d.rcItem }, p.line);
-    }
-    let (name, key) = text.split_once('\t').unwrap_or((&text, ""));
-    let pad = if gutter { px(22) } else { px(8) };
-    let r = RECT { left: d.rcItem.left + pad, right: d.rcItem.right - px(8), ..d.rcItem };
-    unsafe { SelectObject(d.hDC, ui_font()) };
-    if checked {
-        label(d.hDC, "✓", RECT { left: d.rcItem.left + px(6), right: d.rcItem.left + px(20), ..d.rcItem }, p.text, DT_CENTER);
-    }
-    label(d.hDC, name, r, p.text, DT_LEFT);
-    label(d.hDC, key, r, p.dim, DT_RIGHT);
+    fill(d.hDC, &d.rcItem, if hot { p.hover } else { p.bg });
+    let old = unsafe { SelectObject(d.hDC, ui_font()) };
+    label(d.hDC, &text, d.rcItem, p.text, DT_CENTER);
+    unsafe { SelectObject(d.hDC, old) };
 }
 
 pub(super) fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
-    let (text, gutter) = MENU.with_borrow(|v| v.get(m.itemData).cloned()).unwrap_or_default();
-    let expanded = text.replace('\t', "    ");
-    let (cx, cy) = unsafe {
+    let (text, title) = MENU.with_borrow(|v| v.get(m.itemData).cloned()).unwrap_or_default();
+    if !title {
+        unsafe { style::commands::measure(h, m, &text) };
+        return;
+    }
+    unsafe {
         let dc = GetDC(h);
         let old = SelectObject(dc, ui_font());
-        let sz = winrust_common::dwrite::measure_text(dc, &expanded, 0, DT_SINGLELINE | DT_NOPREFIX);
+        let (width, height) = winrust_common::dwrite::measure_text(dc, &text, 0, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
         ReleaseDC(h, dc);
-        sz
-    };
-    m.itemWidth = (cx + if gutter { px(30) } else { px(16) }) as u32;
-    m.itemHeight = if text.is_empty() { px(9) } else { cy + px(8) } as u32;
+        m.itemWidth = (width + px(16)) as u32;
+        m.itemHeight = (height + px(8)) as u32;
+    }
 }
 
 /// Push buttons are drawn whole; other custom-draw notifications are left to the control.
@@ -68,8 +59,8 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             let s = strip();
             fill(c.hdc, &c.rc, s);
             if active {
-                draw::round(c.hdc, &c.rc, px(8), p.bg, None);
-                fill(c.hdc, &RECT { top: c.rc.bottom - px(9), ..c.rc }, p.bg);
+                draw::round(c.hdc, &c.rc, px(8), super::pad_bar(), None);
+                fill(c.hdc, &RECT { top: c.rc.bottom - px(9), ..c.rc }, super::pad_bar());
             } else if level > 0.0 {
                 draw::round(c.hdc, &RECT { bottom: c.rc.bottom - px(3), ..c.rc }, px(6), mix(s, p.hover, level), None);
             } else {
@@ -77,24 +68,39 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             }
             let ink = if active { p.text } else { mix(p.dim, p.text, level) };
             let cross = tab_cross(c.rc.right - c.rc.left, active);
-            label(c.hdc, &caption, RECT { left: c.rc.left + px(12), right: c.rc.right - px(if cross { 30 } else { 4 }), ..c.rc }, ink, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
-            if cross && (active || level > 0.0) {
+            let dirty = caption.starts_with("● ");
+            let close = cross && (active || level > 0.0);
+            let r = RECT { left: c.rc.left + px(9), right: c.rc.right - px(if close || dirty { 32 } else { 7 }), ..c.rc };
+            draw::text(c.hdc, caption.trim_start_matches("● "), r, ink, &draw::Font::new("Segoe UI", 9, if active { 600 } else { 400 }), DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if close {
                 draw::glyph(c.hdc, "\u{E8BB}", RECT { left: c.rc.right - px(30), right: c.rc.right - px(8), ..c.rc }, p.dim, 7);
+            } else if dirty {
+                draw::round(c.hdc, &RECT { left: c.rc.right - px(23), right: c.rc.right - px(17), top: c.rc.bottom/2-px(3), bottom: c.rc.bottom/2+px(3) }, px(3), p.dim, None);
             }
         }
         KIND_ICON => {
             let id = unsafe { GetDlgCtrlID(h) };
             let cap = (101..=103).contains(&id);
-            let base = if cap { strip() } else { p.bg };
+            let base = if cap || matches!(id, 90 | 113 | 114) { strip() } else { super::pad_bar() };
             fill(c.hdc, &c.rc, base);
             let t = if pressed { 1.0 } else { level };
             let hover = if id == 103 { 0x00231BC4 } else { p.hover };
             if t > 0.0 { draw::round(c.hdc, &c.rc, if cap { 0 } else { px(5) }, mix(base, hover, t), None); }
             let ink = if id == 103 && t > 0.45 { 0xffffff } else { p.text };
-            draw::glyph(c.hdc, &caption, c.rc, ink, if cap { 8 } else { 11 });
+            let split = matches!(id, 104 | 105 | 110);
+            let r = RECT { right: c.rc.right - if split { px(17) } else { 0 }, ..c.rc };
+            if split { draw::glyph(c.hdc, "\u{E70D}", RECT { left: r.right-px(5), right: c.rc.right-px(4), ..r }, ink, 7); }
+            let glyph = match id {
+                90 => "\u{E710}",
+                104 => "H1", 105 => "\u{E8FD}", 106 => "\u{E8DD}", 107 => "\u{E8DB}", 108 => "\u{EDE0}",
+                109 => "\u{E71B}", 110 => "\u{E80A}", 111 => "\u{E75C}", 112 => "\u{E713}",
+                113 => "\u{E76B}", 114 => "\u{E76C}", 115 => "\u{E712}", _ => &caption,
+            };
+            if id == 104 { label(c.hdc, glyph, r, ink, DT_CENTER); }
+            else { draw::glyph(c.hdc, glyph, r, ink, if cap || matches!(id, 90 | 113 | 114) { 8 } else { 10 }); }
         }
         KIND_FLAT | KIND_FLAT_STRIP => {
-            let base = if kind == KIND_FLAT_STRIP { strip() } else { p.bg };
+            let base = if kind == KIND_FLAT_STRIP { strip() } else if !unsafe { GetPropW(GetParent(h), w("wr-strip").as_ptr()) }.is_null() { super::pad_bar() } else { p.bg };
             fill(c.hdc, &c.rc, base);
             let t = if pressed { 1.0 } else { level };
             if t > 0.0 {

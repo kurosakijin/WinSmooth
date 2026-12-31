@@ -227,7 +227,7 @@ pub fn menu(h: HWND, items: &[(&str, &[Item])]) {
                 let kind = MF_OWNERDRAW | if id == 0 { MF_SEPARATOR } else { 0 };
                 AppendMenuW(m, kind, id, theme::add_menu_label(label) as *const u16);
             }
-            AppendMenuW(bar, MF_POPUP | MF_OWNERDRAW, m as usize, theme::add_menu_label(title) as *const u16);
+            AppendMenuW(bar, MF_POPUP | MF_OWNERDRAW, m as usize, theme::add_menu_title(title) as *const u16);
         }
         SetMenu(h, bar);
     }

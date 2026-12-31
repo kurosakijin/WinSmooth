@@ -1,6 +1,43 @@
 //! Copies an unpacked plugin exe into place. Also a test target (std and the t!/tf! texts only).
 use std::{fs, path::Path, thread, time::Duration};
-use winrust_common::tf;
+use winrust_common::{install, tf};
+
+fn installed_binary(dst: &Path) -> bool {
+    install::installed_components().into_iter()
+        .any(|(id, _)| install::component_exe_paths(id).iter().any(|p| p == dst))
+}
+
+fn repair_access(src: &Path, dst: &Path) -> Result<bool, String> {
+    use std::{os::windows::process::CommandExt, process::Command};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    use winrust_common::{launch, ownership, t};
+    if !launch::elevated() || !dst.is_file() || !installed_binary(dst)
+        || std::env::args_os().skip(1).any(|s| s.to_string_lossy().starts_with("--"))
+        || fs::File::open(src).is_err()
+        || !matches!(fs::OpenOptions::new().write(true).open(dst), Err(e) if e.raw_os_error() == Some(5)) {
+        return Ok(false);
+    }
+    let Ok(_held) = ownership::pin(dst) else { return Ok(false) };
+    let prompt = t!("Нет доступа к установленному файлу. Назначить группу «Администраторы» владельцем и разрешить изменение только этого файла?",
+        "Access denied. Make the Administrators group the owner and allow it to modify this installed WinSmooth file only?");
+    let text: Vec<u16> = format!("{prompt}\n\n{}", dst.display()).encode_utf16().chain(Some(0)).collect();
+    if unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), windows_sys::w!("WinSmooth"),
+        MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND) } != IDYES { return Ok(false); }
+    let tool = |name: &str| {
+        let mut cmd = Command::new(Path::new(&launch::system32_dir()).join(name));
+        cmd.creation_flags(0x08000000);
+        cmd
+    };
+    let run = |cmd: &mut Command| {
+        let result = cmd.output().map_err(|e| e.to_string())?;
+        if result.status.success() { Ok(()) }
+        else { Err(format!("{}: {} ({})", dst.display(), cmd.get_program().to_string_lossy(), result.status)) }
+    };
+    run(tool("takeown.exe").arg("/F").arg(dst).arg("/A"))?;
+    run(tool("icacls.exe").arg(dst).args(["/grant", "*S-1-5-32-544:M", "/L"]))?;
+    fs::copy(src, dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    Ok(true)
+}
 
 /// The unpacked exe is still there. An antivirus may delete it between unpacking and copying; the copy would then fail
 /// with "cannot find the file" next to the destination's name, as if the installed program were missing.
@@ -22,6 +59,7 @@ pub(crate) fn put(src: &Path, dst: &Path) -> Result<(), String> {
         thread::sleep(Duration::from_millis(200));
         r = fs::copy(src, dst).map(|_| ());
     }
+    if matches!(&r, Err(e) if e.raw_os_error() == Some(5)) && repair_access(src, dst)? { return Ok(()); }
     // the source can also go while the copy is retried
     r.map_err(|e| staged(src).err().unwrap_or_else(|| format!("{}: {e}", dst.display())))
 }
@@ -36,6 +74,13 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn permission_repair_excludes_other_files() {
+        assert!(!installed_binary(&PathBuf::from(winrust_common::launch::windows_dir()).join("explorer.exe")));
+        assert!(!installed_binary(&install::suite_root().join(r"wintools\other.exe")));
+        assert!(!installed_binary(&std::env::temp_dir().join("wintools.exe")));
     }
 
     #[test]

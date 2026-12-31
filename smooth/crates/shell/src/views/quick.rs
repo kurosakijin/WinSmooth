@@ -3,13 +3,16 @@ use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
+use smooth_core::color::{Color, rgb};
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
 use std::rc::Rc;
 
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
-const TRAY_COLS: usize = 8;
+const TILE_ROW: f32 = 96.0;
+const GAP: f32 = 6.0;
+const FOOTER: f32 = 40.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -55,8 +58,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Gaming => 328.0,
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * TILE_ROW + GAP + sliders * 48.0 + tray_height(st) + FOOTER
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
@@ -108,30 +110,35 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
-    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
+    let mut tile = rect(r.x, r.y, r.w, r.h - 24.0);
+    let ink = if on { c.on_accent } else { c.text };
+    ui.p.fill(tile, 5.0, if on { c.accent } else { c.card });
+    ui.p.stroke(tile, 5.0, 1.0, ink.alpha(0.10));
+    let detail = format!("{title}: {sub}");
+    let end = more.as_ref().map(|_| tile.cut_right(36.0));
+    let s = ui.spot(tile, &detail, 5.0, act);
+    s.tip = Some(detail);
     s.role = Role::Toggle(on);
-    let mut a = r.inset(11.0, 0.0);
-    let i = a.cut_left(36.0).center(36.0, 36.0);
-    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
-    a.cut_left(10.0);
-    if let Some(m) = more {
-        let b = a.cut_right(22.0);
-        ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
+    ui.p.icon(glyph, tile, 18.0, ink);
+    if let (Some(b), Some(m)) = (end, more) {
+        ui.p.fill(rect(b.x, b.y, 1.0, b.h), 0.0, ink.alpha(0.15));
+        ui.p.icon(g::RIGHT, b, 12.0, ink);
+        ui.spot(b, &format!("{title}: {}", tr("more")), 5.0, m);
     }
-    ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
-    ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
+    let caption = if on && !sub.is_empty() && sub != tr("On") && title == "Wi-Fi" { sub } else { title };
+    ui.center(caption, rect(r.x, r.bottom() - 20.0, r.w, 18.0), 12.5, 400, c.text);
 }
 
 fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
-    ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
-    ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
-    ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
-    let s = ui.spot(r, label, 15.0, act);
+    let tile = rect(r.x, r.y, r.w, r.h - 24.0);
+    ui.p.fill(tile, 5.0, if lit { c.accent } else { c.card });
+    ui.p.stroke(tile, 5.0, 1.0, c.text.alpha(0.10));
+    let icon = if glyph == g::ACCESS { rect(tile.x - 8.0,tile.y,tile.w,tile.h) } else { tile };
+    ui.p.icon(glyph, icon, 18.0, if lit { c.on_accent } else { c.text });
+    ui.center(label, rect(r.x, r.bottom() - 20.0, r.w, 18.0), 12.5, 400, c.text);
+    let s = ui.spot(tile, label, 5.0, act);
     if let Some(v) = on {
         s.role = Role::Toggle(v);
     }
@@ -358,24 +365,60 @@ fn activity(ui: &mut Ui, mut a: Rect, page: usize) {
     ui.text("Activity stays on this PC", foot, 12.0, 400, c.dim);
 }
 
+fn level(ui: &mut Ui, mut row: Rect, glyph: char, label: &str, slide: Slide, value: f32) {
+    let v = value.clamp(0.0, 1.0);
+    let c = ui.c;
+    let button = row.cut_left(32.0);
+    ui.p.icon(glyph, button, 17.0, c.text);
+    if matches!(slide, Slide::Volume) {
+        ui.spot(button, if ui.st.sound.muted { tr("Unmute") } else { tr("Mute") }, 5.0, Act::Mute);
+    }
+    let track = row.center(row.w - row.h, 4.0);
+    let x = track.x + v * track.w;
+    ui.p.fill(track, 2.0, c.text.alpha(0.46));
+    ui.p.fill(rect(track.x, track.y, track.w * v, track.h), 2.0, c.accent);
+    ui.p.circle(x, track.cy() + 1.0, 11.0, Color::BLACK.alpha(0.16));
+    ui.p.circle(x, track.cy(), 10.5, c.text.alpha(0.2));
+    ui.p.circle(x, track.cy(), 10.0, if c.dark { rgb(0x454545) } else { Color::WHITE });
+    ui.p.circle(x, track.cy(), 6.0, c.accent);
+    let spot = ui.spot(row, label, 4.0, Act::Slide(slide));
+    spot.role = Role::Slider;
+    spot.value = v;
+    spot.glow = None;
+    spot.tip = Some(percent(v));
+}
+
+fn tray_height(st: &State) -> f32 {
+    if st.tray.iter().any(|i| i.available()) { 44.0 } else { 0.0 }
+}
+
 fn main(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let n = &st.net;
-    let row = a.cut_top(62.0).columns(2, 8.0);
+    let sliders = if brightness(ui.st, ui.ctx).is_some() { 96.0 } else { 48.0 };
+    let room = a.h - GAP - FOOTER - sliders - tray_height(ui.st);
+    let tiles = a.cut_top(room.max(0.0)).inset(6.0, 0.0);
+    ui.out.body = Some((tiles, 4.0 * TILE_ROW));
+    a.cut_top(GAP);
+    controls(ui, a);
+}
+
+fn wireless(ui: &mut Ui, n: &smooth_platform::net::Net, row: Vec<Rect>, next: Vec<Rect>) {
+    let (st,c) = (ui.st, ui.c);
     let name = if n.name.is_empty() { tr("Not connected") } else { &n.name };
     match n.wifi {
-        Some(on) if n.wireless || n.name.is_empty() => {
-            wide(ui, row[0], if on { net_glyph(st) } else { g::WIFI[0] }, "Wi-Fi", if on { name } else { tr("Off") }, on, Act::Wifi(!on), Some(Act::Open(What::Quick(Quick::Wifi))))
+        Some(on) => {
+            let network = n.networks.iter().find(|w| w.connected).map(|w| w.ssid.as_str());
+            let label = if !on { tr("Off") } else { network.unwrap_or(if n.wireless { name } else { tr("On") }) };
+            wide(ui, row[0], g::WIFI[if n.wireless && on { n.bars.min(4) as usize } else { 0 }], "Wi-Fi", label, on, Act::Wifi(!on), Some(Act::Open(What::Quick(Quick::Wifi))))
         }
-        w => wide(
+        None => wide(
             ui,
             row[0],
             net_glyph(st),
             tr("Network"),
             name,
             n.online,
-            if w.is_some() { Act::Open(What::Quick(Quick::Wifi)) } else { Act::Url("ms-settings:network".into()) },
-            w.map(|_| Act::Open(What::Quick(Quick::Wifi))),
+            Act::Url("ms-settings:network".into()),
+            None,
         ),
     }
     let bt = n.bluetooth.unwrap_or(false);
@@ -385,66 +428,64 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
-    a.cut_top(8.0);
-    let row = a.cut_top(62.0).columns(2, 8.0);
-    let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
-    wide(
-        ui,
-        row[0],
-        if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
-        tr("Sound"),
-        out.map_or(tr("No output"), |d| &d.name),
-        !st.sound.muted && out.is_some(),
-        Act::Mute,
-        Some(Act::Open(What::Quick(Quick::Sound))),
-    );
-    let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
+    let bt_action = n.bluetooth.map_or(Act::Url("ms-settings:bluetooth".into()), |on| Act::Bluetooth(!on));
+    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, bt_action, n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+    let present = n.wifi.is_some() || n.bluetooth.is_some();
+    let off = n.wifi != Some(true) && n.bluetooth != Some(true);
+    small(ui,row[2],'\u{E709}',"Flight mode", present.then_some(off),
+        if present { Act::Flight } else { Act::Url("ms-settings:network-airplanemode".into()) });
+    let access = Act::Url("ms-settings:easeofaccess".into());
+    small(ui,next[0],g::ACCESS,tr("Accessibility"),None,access);
+    ui.p.icon(g::RIGHT,rect(next[0].cx()+11.0,next[0].y,16.0,50.0),10.0,c.text);
     let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
-    wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
-    a.cut_top(12.0);
+    small(ui,next[1],g::LEAF,"Energy saver",Some(saver),Act::Open(What::Quick(Quick::Power)));
+    let captions = format!(r"{}\LiveCaptions.exe", winrust_common::launch::system32_dir());
+    small(ui,next[2],'\u{E7F0}',"Live captions",None,Act::Url(if std::path::Path::new(&captions).is_file() { captions } else { "ms-settings:easeofaccess-closedcaptioning".into() }));
+}
+
+fn controls(ui: &mut Ui, mut a: Rect) {
+    let (st,c) = (ui.st, ui.c);
     if let Some(s) = brightness(st, ui.ctx) {
-        ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
+        level(ui, a.cut_top(38.0), g::SUN, tr("Brightness"), Slide::Brightness(s.monitor), s.level);
         a.cut_top(10.0);
     }
     let mut volume = a.cut_top(38.0);
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
-    ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    level(ui, volume, volume_glyph(st), tr("Volume"), Slide::Volume, if st.sound.muted { 0.0 } else { st.sound.volume });
     a.cut_top(10.0);
 
     let label = tr("Volume mixer");
-    let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
-    toggle.role = Role::Toggle(st.mixer);
+    let headphones = st.sound.devices.iter().any(|d| d.id == st.sound.device && d.headphones);
+    let toggle = ui.icon_button(button, if headphones { g::HEADPHONES } else { g::RIGHT }, label, Act::Open(What::Quick(Quick::Sound)));
     toggle.tip = Some(label.into());
 
-    // Use the tile area so the volume control and the tray stay under the pointer.
-    let mut tiles = a.cut_top(152.0);
-    if st.mixer {
-        ui.text(label, tiles.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-        tiles.cut_bottom(12.0);
-        ui.out.body = Some((tiles, session_height(st)));
-    } else {
-        shortcuts(ui, tiles);
-    }
     let icons = tray(st);
     if !icons.is_empty() {
-        let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
-        let label = tr("Pin icons");
-        let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-        ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-            }
+        let mut row = a.cut_top(36.0);
+        let more = row.cut_right(36.0);
+        let count = icons.len().min((row.w / 36.0) as usize);
+        for i in icons.into_iter().take(count) {
+            tray_icon(ui, i, row.cut_left(36.0));
         }
-        a.cut_top(8.0);
+        let title = tr("Tray icons");
+        ui.icon_button(more, g::MORE, title, Act::Open(What::Quick(Quick::Tray))).tip = Some(title.into());
     }
-    let mut foot = a.cut_top(36.0);
+    let mut foot = a.cut_bottom(FOOTER);
+    let y = foot.y - 4.0;
+    let shade = if c.dark { Color::BLACK.alpha(0.17) } else { Color::WHITE.alpha(0.24) };
+    let area = ui.p.area();
+    ui.p.clip(rect(0.0, y, area.w, area.h - y));
+    ui.p.fill(area, super::radius(&What::Quick(Quick::Main),area.h), shade);
+    ui.p.unclip();
+    ui.p.fill(rect(0.0, y, ui.p.area().w, 1.0), 0.0, c.text.alpha(0.09));
+    foot.y += 3.0;
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
+    let dark = c.dark;
+    ui.icon_button(foot.cut_right(36.0), g::BRUSH, if dark { tr("Light") } else { tr("Dark") },
+        Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark })));
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
@@ -458,29 +499,24 @@ fn main(ui: &mut Ui, mut a: Rect) {
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 8] = [
+    let tiles: [(char, &str, Option<bool>, Act); 6] = [
         (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
         (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
-        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
-            let dark = c.dark;
-            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
-        }),
         (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
         (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
         (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
         (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
     ];
     let mut it = tiles.into_iter();
     for _ in 0..2 {
-        for r in a.cut_top(66.0).columns(4, 8.0) {
+        for r in a.cut_top(74.0).columns(3, 14.0) {
             if let Some((gl, l, on, act)) = it.next() {
                 small(ui, r, gl, l, on, act);
             }
         }
-        a.cut_top(8.0);
+        a.cut_top(TILE_ROW - 74.0);
     }
 }
 
@@ -588,7 +624,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
                 ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
+                ui.toggle(rect(r.right()-60.0,r.y,60.0,r.h), 12.0, 13.0, on, &label, toggle_pin(key));
+                let action = ui.spot(rect(r.x,r.y,r.w-62.0,r.h), &label, 6.0, Act::Tray(i));
+                action.alt = Act::TrayMenu(i);
                 let mut row = r.inset(12.0, 0.0);
                 ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
                 row.cut_left(10.0);
@@ -647,7 +685,12 @@ pub fn body(ui: &mut Ui, q: Quick) {
             a.cut_top(4.0);
             sessions(ui, a);
         }
-        Quick::Main if st.mixer => sessions(ui, a),
+        Quick::Main => {
+            let first = a.cut_top(TILE_ROW).cut_top(74.0).columns(3, 14.0);
+            let second = a.cut_top(TILE_ROW).cut_top(74.0).columns(3, 14.0);
+            wireless(ui, &st.net, first, second);
+            shortcuts(ui, a);
+        }
         _ => {}
     }
 }
@@ -698,8 +741,6 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
-        st.mixer = true;
-        assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 56.0);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);

@@ -1,6 +1,6 @@
 //! Steam Wallpaper Engine discovery, Workshop parsing, config polling, and playback control.
 
-use super::{RUN, RUN_NAME, SCREEN, Video, is_video, own, own_dir, screen_text};
+use super::{SCREEN, Video, is_video, own, own_dir, screen_text};
 use crate::*;
 use std::path::{Path, PathBuf};
 use winrust_common::live_wallpaper::{Live, displays};
@@ -132,7 +132,7 @@ pub(super) fn engine_play(exe: &Path, video: Option<&str>) {
         live.set_video(None, "");
         let _ = live.save(); // rs-wallpaper exits once nothing is chosen
     }
-    sys::set_hkcu_string(RUN, RUN_NAME, "");
+    super::wallpaper_startup(None);
     let monitors: Vec<usize> = match SCREEN.get() {
         0 => (0..displays().len().max(1)).collect(),
         n => vec![n - 1],

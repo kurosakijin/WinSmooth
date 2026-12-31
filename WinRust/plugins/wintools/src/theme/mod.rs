@@ -13,7 +13,8 @@ use winrust_common::style::{self, Style, pal};
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
     static FONT: Cell<isize> = const { Cell::new(0) };
-    pub(super) static MENU: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) }; // (label, checkmark gutter) of owner-drawn menu items
+    static MENU_BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
+    pub(super) static MENU: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) }; // label, menu bar title
 }
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
@@ -42,13 +43,16 @@ fn face(s: Style) -> &'static str {
 /// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:
 /// the old one is not deleted (a handful per style switch), another window may still paint with it.
 fn brush() -> HBRUSH {
-    let colour = pal().bg;
-    let (made_for, brush) = BG.get();
+    cached_brush(&BG, pal().bg)
+}
+
+fn cached_brush(cache: &'static std::thread::LocalKey<Cell<(u32, isize)>>, colour: u32) -> HBRUSH {
+    let (made_for, brush) = cache.get();
     if brush != 0 && made_for == colour {
         return brush as HBRUSH;
     }
     let brush = unsafe { CreateSolidBrush(colour) };
-    BG.set((colour, brush as isize));
+    cache.set((colour, brush as isize));
     brush
 }
 
@@ -60,15 +64,18 @@ pub fn tab_cross(width: i32, active: bool) -> bool {
 
 pub fn strip() -> u32 {
     let p = pal();
-    crate::anim::mix(p.bg, 0, if style::style().light() { 0.06 } else { 0.3 })
+    if style::style().light() { crate::anim::mix(p.bg, 0, 0.06) } else { 0x202020 }
 }
 
-/// Popup menus opened by hand get the window colour behind their items.
+pub fn pad_bar() -> u32 { if style::style().light() { pal().bg } else { 0x2b2b2b } }
+pub fn pad_paper() -> u32 { if style::style().light() { 0xffffff } else { 0x272727 } }
+
 pub fn menu_bg(m: HMENU) {
     let mut mi: MENUINFO = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MENUINFO>() as u32;
-    mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-    mi.hbrBack = brush();
+    mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS | MIM_STYLE;
+    mi.dwStyle = MNS_NOCHECK;
+    mi.hbrBack = cached_brush(&MENU_BG, style::popups::menu_background());
     unsafe { SetMenuInfo(m, &mi) };
 }
 
@@ -105,28 +112,18 @@ pub fn add_menu_label(s: &str) -> usize {
     })
 }
 
-pub fn mark_checkable_menu(menu: HMENU) {
-    if menu.is_null() {
-        return;
-    }
-    let count = unsafe { GetMenuItemCount(menu) }.max(0) as u32;
-    for i in 0..count {
-        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
-        info.cbSize = size_of::<MENUITEMINFOW>() as u32;
-        info.fMask = MIIM_DATA;
-        if unsafe { GetMenuItemInfoW(menu, i, 1, &mut info) } != 0 {
-            MENU.with_borrow_mut(|m| {
-                if let Some(entry) = m.get_mut(info.dwItemData) {
-                    entry.1 = true;
-                }
-            });
-        }
-    }
+pub fn add_menu_title(s: &str) -> usize {
+    MENU.with_borrow_mut(|m| {
+        m.push((s.to_string(), true));
+        m.len() - 1
+    })
 }
 
 /// RichEdit takes its colours through messages of its own.
 pub fn colour(edit: HWND) {
-    send(edit, crate::richedit::EM_SETBKGNDCOLOR, 0, pal().bg as isize);
+    let pad = unsafe { !GetPropW(GetParent(edit), w("wr-strip").as_ptr()).is_null() };
+    let bg = if pad { pad_paper() } else { pal().bg };
+    send(edit, crate::richedit::EM_SETBKGNDCOLOR, 0, bg as isize);
     text_colour(edit, pal().text);
 }
 
@@ -206,9 +203,12 @@ fn apply(main: HWND) {
         if !bar.is_null() {
             let mut mi: MENUINFO = std::mem::zeroed();
             mi.cbSize = size_of::<MENUINFO>() as u32;
-            mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
+            mi.fMask = MIM_BACKGROUND;
             mi.hbrBack = brush();
             SetMenuInfo(bar, &mi);
+            for i in 0..GetMenuItemCount(bar) {
+                menu_bg(GetSubMenu(bar, i));
+            }
             DrawMenuBar(main);
         }
         RedrawWindow(main, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
@@ -280,7 +280,7 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
                 return 1;
             }
             WM_DRAWITEM if (*(lp as *const DRAWITEMSTRUCT)).CtlType == ODT_MENU => {
-                draw_menu(&*(lp as *const DRAWITEMSTRUCT));
+                draw_menu(h, &*(lp as *const DRAWITEMSTRUCT));
                 return 1;
             }
             WM_NOTIFY if (*(lp as *const NMHDR)).code == NM_CUSTOMDRAW => {

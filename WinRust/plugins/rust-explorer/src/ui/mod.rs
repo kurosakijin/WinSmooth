@@ -144,7 +144,7 @@ pub fn search_query() -> Option<String> { SEARCHING.with_borrow(|q| q.clone()) }
 pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get() }
 pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
 
-pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
+pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path, field: RECT) -> Option<(String, i32)> {
     if !crate::edits::show_search_scope() { return None; }
     let label = crate::finding::scope_chip_label(search_scope(), dir);
     let dc = GetDC(chrome);
@@ -156,7 +156,17 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(chrome, dc);
-    Some((label, (tr.right + sc(18)).min(sc(150))))
+    let width = tr.right + sc(18);
+    if field.right - field.left < width + sc(132) {
+        use crate::finding::SearchScope;
+        let glyph = match crate::finding::effective_scope(search_scope(), dir) {
+            SearchScope::Folder => "\u{E838}",
+            SearchScope::Drive => "\u{EDA2}",
+            SearchScope::All => "\u{E770}",
+        };
+        return Some((glyph.into(), sc(26)));
+    }
+    Some((label, width))
 }
 
 /// Folder of the path part `i` of the address pill.

@@ -275,7 +275,7 @@ unsafe fn paint(hwnd: HWND) {
             text(&summary, rect(left, p(62), right - p(165), p(94)), pal.dim, one);
             let hint = match over {
                 Some(Control::Back) => "Back", Some(Control::Root) => "Drive root",
-                Some(Control::Reveal) => "Show in Rust Explorer", Some(Control::Refresh) => "Scan again",
+                Some(Control::Reveal) => "Show in Explorer", Some(Control::Refresh) => "Scan again",
                 Some(Control::Map) => "Show treemap", Some(Control::List) => "Show items by size",
                 Some(Control::Sort) => "Reverse size order on this page",
                 Some(Control::Drive(_)) => "Scan this drive", None => &foot,

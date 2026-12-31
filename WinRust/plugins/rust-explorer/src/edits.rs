@@ -7,7 +7,7 @@ use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
     let (edit, bar) = ST.with_borrow(|st| (st.edit, st.tab));
-    if ui::asking() || ui::searching() {
+    if ui::asking() || ui::searching() || unsafe { GetFocus() != edit } {
         ui::set_asking(false);
         unsafe {
             SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize); // clear the search cue even if focus stays
@@ -52,9 +52,8 @@ pub(super) fn search_focus() {
         ui::set_asking(true);
         unsafe { SetWindowTextW(edit, w(search_edit_text(query.as_deref())).as_ptr()); }
     }
-    unsafe { SetFocus(edit); }
-    ui::set_asking(true); // SetFocus ran the focus handlers; the box is still taking a search
     update_search_hint();
+    unsafe { ShowWindow(edit, SW_SHOW); SetFocus(edit); }
     put(edit, EM_SETSEL, 0, -1);
 }
 
@@ -82,16 +81,25 @@ fn shared_edit_switches_between_query_and_address() {
         let dir = r"C:\Example";
         ST.with_borrow_mut(|st| { st.edit = edit; st.tab = bar; st.dir = dir.into(); });
         ui::set_search(Some("report".into()));
+        let bounds = || {
+            let mut r: RECT = std::mem::zeroed();
+            assert_ne!(GetWindowRect(edit, &mut r), 0);
+            r
+        };
         search_focus();
         assert_eq!(read(), "report");
+        let query = bounds();
+        assert!(query.right > query.left);
         SetWindowTextW(edit, w("draft").as_ptr());
         search_focus();
         assert_eq!(read(), "draft");
         address_focus();
         assert!(!ui::asking());
         assert_eq!(read(), dir);
+        assert!(bounds().right < query.left);
         search_focus();
         assert_eq!(read(), "report");
+        assert_eq!(bounds().left, query.left);
         DestroyWindow(bar);
     }
 }

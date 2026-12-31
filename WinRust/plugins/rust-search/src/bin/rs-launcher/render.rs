@@ -249,7 +249,7 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
         round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, border);
         round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, bg);
-        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, hot_bg);
+        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih + p(2)) as f32, (mw - 2 * pad) as f32, (ih - p(4)) as f32, 5.0 * s, hot_bg);
         GdipDeleteGraphics(g);
         for (i, &item) in v.menu_items.iter().enumerate().take(len) {
             let label = menu_labels()[item];
@@ -262,7 +262,13 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             };
             let y0 = t + pad + i as i32 * ih;
             let c = if !v.run && item == menu_labels().len() - 1 { fade(DANGER) } else { fade(c_text()) };
-            text(dc, v.fonts[F_PATH], c, RECT { left: l + pad + p(12), top: y0, right: l + mw - pad, bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let glyph = match item {
+                4 if v.menu_pinned => "\u{E77A}",
+                5 if v.menu_search_pinned => "\u{E77A}",
+                _ => ["\u{E8E5}", "\u{E7EF}", "\u{E838}", "\u{E71B}", "\u{E718}", "\u{E718}", "\u{E8AC}", "\u{E74D}", "\u{E711}"][item],
+            };
+            text(dc, v.fonts[F_ICON], c, RECT { left: l + p(9), top: y0, right: l + p(35), bottom: y0 + ih }, glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            text(dc, v.fonts[F_PATH], c, RECT { left: l + p(43), top: y0, right: l + mw - p(12), bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
 }

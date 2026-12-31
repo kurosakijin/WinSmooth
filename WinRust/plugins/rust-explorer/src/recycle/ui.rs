@@ -20,7 +20,11 @@ pub fn run() {
         let p = winrust_common::place::centered(crate::ui::sc(1040), crate::ui::sc(640));
         let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
         crate::ui::dark_title(h);
-        winrust_common::icons::apply(h, 1);
+        let mut si: SHSTOCKICONINFO = std::mem::zeroed();
+        si.cbSize = size_of::<SHSTOCKICONINFO>() as u32;
+        if SHGetStockIconInfo(SIID_RECYCLER, SHGSI_ICON | SHGSI_SMALLICON, &mut si) >= 0 {
+            SendMessageW(h, WM_SETICON, ICON_SMALL as usize, si.hIcon as isize);
+        }
         crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
         let mut msg: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut msg) {
@@ -40,9 +44,10 @@ pub(super) unsafe fn create(h: HWND) {
     put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
     let cols = [
         (t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name", pl: "Nazwa"), 300),
-        (t!("Откуда удалено", "Deleted from", ar: "حُذف من", ja: "元の場所", pt: "Excluído de", zh: "原位置", es: "Eliminado de", de: "Gelöscht aus", fr: "Supprimé de", tr: "Silindiği konum", tw: "原位置", uk: "Звідки видалено", pl: "Usunięto z"), 340),
-        (t!("Удалено", "Deleted", ar: "تاريخ الحذف", ja: "削除日時", pt: "Excluído em", zh: "删除时间", es: "Eliminado", de: "Gelöscht", fr: "Supprimé", tr: "Silinme tarihi", tw: "刪除日期", uk: "Видалено", pl: "Usunięto"), 170),
+        (t!("Откуда удалено", "Original location", ar: "حُذف من", ja: "元の場所", pt: "Excluído de", zh: "原位置", es: "Eliminado de", de: "Gelöscht aus", fr: "Supprimé de", tr: "Silindiği konum", tw: "原位置", uk: "Звідки видалено", pl: "Usunięto z"), 340),
+        (t!("Удалено", "Date deleted", ar: "تاريخ الحذف", ja: "削除日時", pt: "Excluído em", zh: "删除时间", es: "Eliminado", de: "Gelöscht", fr: "Supprimé", tr: "Silinme tarihi", tw: "刪除日期", uk: "Видалено", pl: "Usunięto"), 170),
         (t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar"), 110),
+        (t!("Тип", "Type"), 120),
     ];
     for (i, (text, width)) in cols.into_iter().enumerate() {
         let mut s = w(text);
@@ -86,6 +91,8 @@ pub(super) unsafe fn invalidate_header(h: HWND) {
     GetClientRect(h, &mut cr);
     let head = rc(0, 0, cr.right, crate::ui::sc(HEAD_H));
     InvalidateRect(h, &head, 0);
+    let foot = rc(0, cr.bottom - crate::ui::sc(FOOT_H), cr.right, cr.bottom);
+    InvalidateRect(h, &foot, 0);
 }
 
 /// The bin's own icon is full or empty: throw the cached one away when that may have changed.
@@ -176,6 +183,7 @@ pub(super) unsafe fn each(h: HWND, which: &HashSet<PathBuf>, op: impl Fn(&Item) 
 
 pub(super) unsafe fn command(h: HWND, id: usize) {
     match id {
+        REFRESH => reload(h),
         RESTORE => each(h, &picked(&selected()), |it| restore(it).map(|_| ())),
         RESTORE_ALL => {
             let all = picked(&(0..count()).collect::<Vec<_>>());
@@ -208,13 +216,13 @@ pub(super) unsafe fn command(h: HWND, id: usize) {
 pub(super) unsafe fn layout(h: HWND) {
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    let (pad, top) = (crate::ui::sc(12), crate::ui::sc(HEAD_H));
+    let top = crate::ui::sc(HEAD_H);
     let list = LIST.get();
-    MoveWindow(list, pad, top, (r.right - 2 * pad).max(0), (r.bottom - top - pad).max(0), 1);
+    MoveWindow(list, 0, top, r.right, (r.bottom - top - crate::ui::sc(FOOT_H)).max(0), 1);
     crate::ui::fit_columns(list);
     let sr = search_rect(h);
     let eh = crate::ui::sc(20);
-    MoveWindow(EDIT.get(), sr.left + crate::ui::sc(42), (sr.top + sr.bottom - eh) / 2, (sr.right - sr.left - crate::ui::sc(56)).max(0), eh, 1);
+    MoveWindow(EDIT.get(), sr.left + crate::ui::sc(14), (sr.top + sr.bottom - eh) / 2, (sr.right - sr.left - crate::ui::sc(54)).max(0), eh, 1);
     InvalidateRect(h, ptr::null(), 0);
 }
 

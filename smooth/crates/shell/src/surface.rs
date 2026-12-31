@@ -253,6 +253,8 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    start_hover: bool,
+    start_down: bool,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -281,6 +283,8 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            start_hover: false,
+            start_down: false,
             held: None,
             out: Out::default(),
         })
@@ -483,15 +487,19 @@ impl Page {
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
-                            draw_sprite(p, &cx.st.pal, &s.draw, a)
+                            if let Drawn::Strip(b) = &s.draw { p.image_frame(b, a, self.start_frame()); }
+                            else { draw_sprite(p, &cx.st.pal, &s.draw, a); }
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
+                    if !fresh && changed && s.key == crate::icons::START {
+                        l.visual.SetRotationAngleInDegrees(if self.turned && s.draw == Drawn::Mark { 90.0 } else { 0.0 })?;
+                    }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if s.key == crate::icons::START { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -572,11 +580,26 @@ impl Page {
         }
         Ok(())
     }
+    fn start_frame(&self) -> u32 {
+        if self.turned || self.start_down { 2 } else { u32::from(self.start_hover) }
+    }
+    fn repaint_start(&self, cx: &Cx, old: u32) -> Result<()> {
+        let frame = self.start_frame();
+        if old == frame { return Ok(()); }
+        let Some(live) = self.sprites.get(crate::icons::START) else { return Ok(()) };
+        if let (Drawn::Strip(b), Some((_, l))) = (&live.sprite.draw, &live.pic) {
+            let r = live.sprite.r;
+            l.paint(r.w, r.h, cx.scale * 2.0, |p| p.image_frame(b, p.area(), frame))?;
+        }
+        Ok(())
+    }
     /// The mark lies on its side while Start is open.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        let old = self.start_frame();
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
+        self.repaint_start(cx, old)?;
         match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
             Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
@@ -585,6 +608,9 @@ impl Page {
 
     /// A place gives way under the finger and lights up from there; `None` when it is let go.
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
+        let old = self.start_frame();
+        self.start_down = at.is_some() && self.spot(p).and_then(|s| s.pic.as_deref()) == Some(crate::icons::START);
+        self.repaint_start(cx, old)?;
         let k = cx.scale;
         let frame = match p {
             Place::Chrome(_) => self.hover.as_ref(),
@@ -668,6 +694,10 @@ impl Page {
     }
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
+        let old = self.start_frame();
+        self.start_hover = p.and_then(|p| self.spot(p)?.pic.as_deref()) == Some(crate::icons::START);
+        if !self.start_hover { self.start_down = false; }
+        self.repaint_start(cx, old)?;
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());

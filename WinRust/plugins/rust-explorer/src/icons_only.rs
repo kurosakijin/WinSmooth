@@ -32,6 +32,7 @@ fn read_registry() -> (bool, bool) {
 
 /// Cached effective state: `true` means show HD file-type icons instead of file thumbnails.
 pub(crate) fn on() -> bool { ON.load(Relaxed) }
+pub(crate) fn locked() -> bool { FORCED.load(Relaxed) }
 
 /// Re-reads Windows' IconsOnly setting and Group Policy; returns `true` if the effective state changed.
 pub(crate) fn reload() -> bool {

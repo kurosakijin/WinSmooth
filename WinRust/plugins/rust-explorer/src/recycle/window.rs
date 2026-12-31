@@ -15,7 +15,6 @@ unsafe fn relook(h: HWND) {
     for f in old.into_iter().filter(|&f| f != 0) { DeleteObject(f as _); }
     style_edit(EDIT.get());
     crate::ui::restyle(h);
-    winrust_common::icons::apply(h, 1);
     layout(h);
 }
 
@@ -77,7 +76,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         WM_DPICHANGED => {
             let (old, new) = (crate::ui::sc(96), (wp & 0xFFFF) as i32);
             crate::ui::set_dpi(new as u32);
-            for k in 1..4 { // the first one takes what the others leave
+            for k in 1..5 {
                 let was = put(LIST.get(), LVM_GETCOLUMNWIDTH, k, 0) as i32;
                 put(LIST.get(), LVM_SETCOLUMNWIDTH, k, (was * new / old) as isize);
             }
@@ -90,7 +89,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         WM_PAINT => { paint(h); 0 }
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
-            mm.ptMinTrackSize = POINT { x: crate::ui::sc(820), y: crate::ui::sc(420) };
+            mm.ptMinTrackSize = POINT { x: crate::ui::sc(510), y: crate::ui::sc(320) };
             0
         }
         WM_MOUSEMOVE => {
@@ -169,7 +168,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             0
         }
-        WM_DESTROY => { PostQuitMessage(0); 0 }
+        WM_DESTROY => {
+            let icon = SendMessageW(h, WM_SETICON, ICON_SMALL as usize, 0);
+            if icon != 0 { DestroyIcon(icon as HICON); }
+            drop_big_icon();
+            PostQuitMessage(0);
+            0
+        }
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }

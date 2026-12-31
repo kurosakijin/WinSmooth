@@ -101,7 +101,7 @@ fn run(uri: &str) {
 }
 
 pub(crate) fn rust_explorer_exe() -> std::path::PathBuf {
-    std::path::PathBuf::from(crate::launch::program_files_dir()).join(r"rust-explorer\rust-explorer.exe")
+    crate::install::suite_root().join(r"rust-explorer\rust-explorer.exe")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -133,7 +133,7 @@ fn own_page(uri: &str) -> Option<Own> {
 /// rust-settings.exe where the installer puts it: Program Files is writable by administrators only (a user-writable
 /// folder would let any program swap the exe that Win+I starts).
 pub(crate) fn own_exe() -> Option<std::path::PathBuf> {
-    let exe = std::path::PathBuf::from(crate::launch::program_files_dir()).join("rust-settings").join("rust-settings.exe");
+    let exe = crate::install::suite_root().join("rust-settings").join("rust-settings.exe");
     exe.is_file().then_some(exe)
 }
 

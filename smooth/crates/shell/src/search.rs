@@ -125,7 +125,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     for a in &st.apps {
-        if let Some(s) = search::score(q, &a.name) {
+        let alias = match a.tool.as_str() {
+            "devices" => "devmgmt.msc", "events" => "eventvwr.msc", "disks" => "diskmgmt.msc",
+            "regedit" => "regedit.exe", "calc" => "calc.exe", "notepad" => "notepad.exe",
+            _ => &a.tool,
+        };
+        let command = (!alias.is_empty()).then(|| search::score(q, alias)).flatten();
+        if let Some(s) = search::score(q, &a.name).max(command) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, &a.id, s + known));
@@ -203,6 +209,29 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn shared_tool_commands_select_their_own_shortcuts() {
+        let mut st = state();
+        for (tool, name, query) in [("regedit", "Registry Editor", "regedit"), ("devices", "Device Manager", "devmgmt.msc"), ("events", "Event Viewer", "eventvwr")] {
+            let id = format!(r"C:\Programs\WinSmooth {name}.lnk");
+            st.apps.push(smooth_platform::apps::App { id: id.clone(), name: name.into(), tool: tool.into(), ..Default::default() });
+            assert!(matches!(&results(&st, query)[0].act, Act::Launch(found) if found == &id));
+        }
+    }
+    #[test]
+    #[ignore = "requires WinSmooth and the Microsoft Notepad package"]
+    fn both_installed_notepads_are_searchable() {
+        use smooth_platform::apps;
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let mut st = state();
+        st.apps = apps::installed();
+        let mut folders = apps::start_folders();
+        apps::sync_programs(&mut st.apps, &mut folders);
+        let hits = results(&st, "notepad");
+        assert!(hits.iter().any(|h| h.title == "Notepad" && matches!(&h.act, Act::Launch(id) if st.apps.iter().any(|app| app.tool == "notepad" && app.id == *id))));
+        assert!(hits.iter().any(|h| h.title == "Windows Notepad" && matches!(&h.act, Act::Launch(id) if id.eq_ignore_ascii_case("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"))));
     }
     #[test]
     fn the_obvious_answer_comes_first() {

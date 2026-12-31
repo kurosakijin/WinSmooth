@@ -95,19 +95,30 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(12.0);
             ui.card(r);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
+            let plot = rect(r.x + 15.0, r.y + 24.0, r.w - 30.0, r.h - 40.0);
+            for i in 0..=4 {
+                ui.p.fill(rect(plot.x, plot.y + plot.h * i as f32 / 4.0, plot.w, 1.0), 0.0, c.text.alpha(0.08));
+            }
             for (k, col) in [(0, c.accent), (1, c.good)] {
-                let mut h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 } / peak).collect();
-                while h.len() < 60 {
-                    h.insert(0, 0.0);
+                let mut h = [0.0; 60];
+                for (y, &(down, up)) in h.iter_mut().rev().zip(st.traffic.iter().rev()) {
+                    *y = (if k == 0 { down } else { up }) / peak;
                 }
-                ui.p.chart(r.inset(12.0, 16.0), &h, 2.0, col, k == 0);
+                ui.p.chart(plot, &h, 1.8, col, true);
+                let y = plot.bottom() - h[59] * plot.h;
+                ui.p.circle(plot.right(), y, 5.5, col.alpha(0.18));
+                ui.p.circle(plot.right(), y, 2.5, col);
             }
             ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
-            for (r, (l, v, col)) in a.columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
+            for (r, (l, v, col, glyph)) in a.columns(2, 10.0).into_iter().zip([
+                (tr("Download"), st.stats.down, c.accent, super::bar::DOWNLOAD_ARROW),
+                (tr("Upload"), st.stats.up, c.good, super::bar::UPLOAD_ARROW)]) {
                 ui.card(r);
-                ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
-                ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
+                let w = ui.p.measure(l, 12.0, 400).ceil().min(r.w - 30.0);
+                let mut label = rect(r.cx() - (w + 20.0) / 2.0, r.y + 10.0, w + 20.0, 18.0);
+                ui.p.icon(glyph, label.cut_left(20.0), 14.0, col);
+                ui.center(l, label, 12.0, 400, c.dim);
+                ui.center(&speed(v), rect(r.x, r.y + 30.0, r.w, 23.0), 16.0, 600, c.text);
             }
         }
         Island::Disk => {
@@ -124,7 +135,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
                 let v = 1.0 - d.free as f32 / d.total.max(1) as f32;
                 ui.p.fill(b, 3.5, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(7.0), b.h), 3.5, load_color(&c, v));
+                let used = rect(b.x, b.y, (b.w * v.clamp(0.0, 1.0)).max(7.0), b.h);
+                let col = load_color(&c, v);
+                ui.p.fill(used.inset(-3.0, -3.0), 6.5, col.alpha(0.08));
+                ui.p.fill(used.inset(-1.5, -1.5), 5.0, col.alpha(0.16));
+                ui.p.fill(used, 3.5, col);
                 ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", d.letter)));
             }
             a.cut_top(6.0);
@@ -168,7 +183,9 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     ui.card(r);
     let mut q = r.inset(16.0, 0.0);
     let ring = q.cut_left(56.0);
-    ui.p.ring(ring.cx(), ring.cy(), 24.0, 6.0, v, load_color(&c, v), c.track);
+    let col = load_color(&c, v);
+    ui.p.ring(ring.cx(), ring.cy(), 24.0, 12.0, v, col.alpha(0.12), c.track.alpha(0.0));
+    ui.p.ring(ring.cx(), ring.cy(), 24.0, 5.0, v, col, c.track);
     q.cut_left(16.0);
     ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
     ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);

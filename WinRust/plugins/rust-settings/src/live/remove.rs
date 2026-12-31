@@ -1,7 +1,7 @@
 //! Removing user-owned live wallpaper videos strictly inside `own_dir()`.
 
-use super::{RUN, RUN_NAME, engine, engine::engine_stop_if, is_video, own_dir};
-use crate::{App, ROW_H, ROWS_TOP, sys};
+use super::{engine, engine::engine_stop_if, is_video, own_dir};
+use crate::{App, ROW_H, ROWS_TOP};
 use std::path::{Path, PathBuf};
 use winrust_common::live_wallpaper::Live;
 
@@ -134,7 +134,7 @@ pub fn remove(path: &Path) -> Result<(), String> {
         &mut live,
         |l| {
             l.save().map_err(|e| e.to_string())?;
-            if !l.active() { sys::set_hkcu_string(RUN, RUN_NAME, ""); }
+            if !l.active() { super::wallpaper_startup(None); }
             Ok(())
         },
         |target| engine().is_some_and(|exe| engine_stop_if(&exe, target)),

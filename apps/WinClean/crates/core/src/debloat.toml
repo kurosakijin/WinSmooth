@@ -1614,18 +1614,16 @@ revert = [
 id = "widgets-off"
 name = "Disable taskbar Widgets & News feed"
 category = "Privacy"
-description = "Hides the taskbar Widgets / News and Interests feed and disables it via policy."
+description = "Disables Widgets and the news feed using Windows policy. Does not change your personal taskbar preference."
 impact = "Removes MSN news feed from the taskbar. Policy keys cause Settings to note 'managed by your organization'."
 risk_level = "Safe"
 presets = { recommended = true, extreme = true, barebones = true }
 check = "(Get-ItemPropertyValue 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh' 'AllowNewsAndInterests' -EA SilentlyContinue) -eq 0"
 apply = [
     { reg = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh", name = "AllowNewsAndInterests", type = "dword", value = "0" },
-    { reg = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", name = "TaskbarDa", type = "dword", value = "0" },
 ]
 revert = [
     { reg = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh", name = "AllowNewsAndInterests", delete = true },
-    { reg = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", name = "TaskbarDa", type = "dword", value = "1" },
 ]
 
 # --- 3. Gaming & Input ---

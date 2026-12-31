@@ -1,5 +1,5 @@
 use std::{cell::RefCell,collections::{HashMap,HashSet,VecDeque},path::{Path,PathBuf},sync::mpsc};
-use windows_sys::Win32::{Foundation::{HWND,RECT},Graphics::Gdi::*,UI::WindowsAndMessaging::PostMessageW};
+use windows_sys::Win32::{Foundation::{HWND,POINT,RECT},Graphics::Gdi::*,UI::WindowsAndMessaging::PostMessageW};
 use windows::{core::PCWSTR, Win32::{Foundation::SIZE,System::Com::*,UI::Shell::*}};
 
 pub const READY: u32 = 0x8000+361;
@@ -83,19 +83,30 @@ pub fn draw(h: HWND, dc: HDC, path: &Path, rect: RECT, radius: i32) -> bool {
         let scale = (image.width as f64/w as f64).min(image.height as f64/ht as f64);
         let (sw,sh) = ((scale*w as f64).round() as i32,(scale*ht as f64).round() as i32);
         unsafe {
+            // The list's buffered DC shifts its viewport below the header. GDI regions use device coordinates.
+            let mut corners = [POINT { x: rect.left, y: rect.top }, POINT { x: rect.right, y: rect.bottom }];
+            if LPtoDP(dc,corners.as_mut_ptr(),2) == 0 { return false; }
+            let [tl,br] = corners;
             let src = CreateCompatibleDC(dc);
+            if src.is_null() { return false; }
             let prev = SelectObject(src,image.handle as _);
+            if prev.is_null() { DeleteDC(src); return false; }
             let saved = SaveDC(dc);
-            let clip = CreateRoundRectRgn(rect.left,rect.top,rect.right+1,rect.bottom+1,radius*2,radius*2);
-            ExtSelectClipRgn(dc,clip,RGN_AND);
-            DeleteObject(clip as _);
-            SetStretchBltMode(dc, HALFTONE);
-            SetBrushOrgEx(dc,0,0,std::ptr::null_mut());
-            StretchBlt(dc,rect.left,rect.top,w,ht,src,(image.width-sw)/2,(image.height-sh)/2,sw,sh,SRCCOPY);
-            RestoreDC(dc,saved);
+            let mut painted = false;
+            if saved != 0 {
+                let clip = CreateRoundRectRgn(tl.x,tl.y,br.x+1,br.y+1,radius*2,radius*2);
+                if !clip.is_null() {
+                    ExtSelectClipRgn(dc,clip,RGN_AND);
+                    DeleteObject(clip as _);
+                }
+                SetStretchBltMode(dc, HALFTONE);
+                SetBrushOrgEx(dc,0,0,std::ptr::null_mut());
+                painted = StretchBlt(dc,rect.left,rect.top,w,ht,src,(image.width-sw)/2,(image.height-sh)/2,sw,sh,SRCCOPY) != 0;
+                RestoreDC(dc,saved);
+            }
             SelectObject(src,prev);
             DeleteDC(src as _);
+            painted
         }
-        true
     })
 }
