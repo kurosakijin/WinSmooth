@@ -1,0 +1,14 @@
+name: Refresh WinSmooth website
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  website:
+    uses: kurosakijin/WinSmooth/.github/workflows/pages.yml@gh-pages

@@ -12,9 +12,9 @@ Run a new desktop and taskbar together, or choose individual apps.
 ![Windows 11 x64](https://img.shields.io/badge/Windows_11-x64-0078d4)
 [![License](https://img.shields.io/badge/license-GPLv3-6554c0)](LICENSE)
 
-**[Download WinSmooth.exe](https://github.com/kurosakijin/WinSmooth/releases/latest/download/WinSmooth.exe)** · [Install](#install) · [Feature gallery](#feature-gallery) · [Updates and recovery](#updates-and-recovery) · [Support](#support) · [Credits](#credits)
+**[Website](https://kurosakijin.github.io/WinSmooth/)** · **[Download WinSmooth.exe](https://github.com/kurosakijin/WinSmooth/releases/latest/download/WinSmooth.exe)** · [Install](#install) · [Feature gallery](#feature-gallery) · [Updates and recovery](#updates-and-recovery) · [Support](#support) · [Credits](#credits)
 
-![WinSmooth taskbar with resource monitors, quick controls, media and pinned apps](docs/images/tray-bar.png)
+![Floating taskbar](docs/images/tray-bar.png "Monitor system resources, reach pinned apps and control media from the floating taskbar.")
 
 </div>
 
@@ -30,7 +30,7 @@ For a smaller change, start with **File manager**. It opens Explorer as a standa
 2. Run setup and approve the Windows administrator prompt. Point to a component to review its effects. Use the gear beside **Notepad, Calculator & co.** to choose individual tools.
 3. For the full desktop, select **Explorer replacement** and **Smooth taskbar** together. Review the selected components, apply the changes and follow any sign-in or restart prompt.
 
-![WinSmooth setup showing the twelve component choices on an existing installation](docs/images/setup.png)
+![WinSmooth setup](docs/images/setup.png "Choose components, add individual apps later or restore the Windows desktop using the same installer.")
 
 > [!IMPORTANT]
 > **Review the system changes first.** File search disables Windows Search, which can affect Outlook and other apps. Task Manager and selected WinTools redirect Windows commands system-wide. Explorer replacement also changes InventorySvc and service grouping. **Reduce background activity** changes services and policies.
@@ -39,7 +39,7 @@ For a smaller change, start with **File manager**. It opens Explorer as a standa
 
 ## Feature gallery
 
-Open any screenshot for the full image. Shell previews use sample data. The controls and devices shown depend on your installation.
+Open any screenshot for the full image or [search the interactive gallery](https://kurosakijin.github.io/WinSmooth/#apps). Shell previews use sample data. The controls and devices shown depend on your installation.
 
 [Desktop and windows](#desktop-and-windows) · [Files and search](#files-and-search) · [Capture and performance](#capture-and-performance) · [Apps and settings](#apps-and-settings)
 
@@ -241,13 +241,19 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 <p><strong>Event Viewer</strong><br>Filter a log by severity, source, event ID or text. See the totals for matching events and switch between the message and its XML.</p>
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/images/device-details.png"><img src="docs/images/device-details.png" width="100%" alt="Device details in WinSmooth"></a>
+<p><strong>Device details</strong><br>Inspect the driver, copy hardware information and manage a device from the Actions menu.</p>
+</td>
+<td width="50%" valign="top">
+<a href="docs/images/disk-management.png"><img src="docs/images/disk-management.png" width="100%" alt="Disk Management showing sample volumes and a partition map"></a>
+<p><strong>Disk Management</strong><br>Compare volume capacity and free space, then inspect the partition map. This preview uses sample volumes.</p>
+</td>
+</tr>
 </table>
 
-### Disk Management
-
-[![Disk Management showing sample volumes and a partition map](docs/images/disk-management.png)](docs/images/disk-management.png)
-
-Compare capacity and free space in the volume list. The map underneath shows how partitions share a physical disk. This preview uses sample volumes. WinTools also includes a notification utility.
+WinTools also includes a notification utility.
 
 ## Updates and recovery
 
@@ -256,7 +262,7 @@ Compare capacity and free space in the volume list. The map underneath shows how
 - **If the desktop is unavailable**, press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd>, select **Run new task** and enter the full path to your saved installer. You can also run `explorer.exe` to open Windows Explorer.
 - **WinSmooth Recovery** lets you start the taskbar, rescue files in Explorer, read logs in Notepad and open Task Manager, Control Panel or Command Prompt. Open setup to update or remove WinSmooth.
 
-![WinSmooth recovery tools](docs/images/recovery.png)
+![WinSmooth Recovery](docs/images/recovery.png "Open files, view logs, start the taskbar or run setup if the desktop becomes unavailable.")
 
 ## Build from source
 
