@@ -25,10 +25,15 @@ struct Dev {
 }
 
 thread_local! {
+    static TITLE: RefCell<String> = const { RefCell::new(String::new()) };
+    static MEMBERS: RefCell<Vec<HTREEITEM>> = const { RefCell::new(Vec::new()) };
+    static SUMMARY: RefCell<String> = const { RefCell::new(String::new()) };
+    static RICH: Cell<bool> = const { Cell::new(false) };
     static DEVS: RefCell<Vec<Dev>> = const { RefCell::new(Vec::new()) };
     static SET: Cell<HDEVINFO> = const { Cell::new(0 as HDEVINFO) };
     static CTL: Cell<[isize; 2]> = const { Cell::new([0; 2]) }; // tree, info
     static HIDDEN: Cell<bool> = const { Cell::new(false) };
+    static IMAGES: RefCell<Option<SP_CLASSIMAGELIST_DATA>> = const { RefCell::new(None) };
     static CLASSES: RefCell<Vec<(HTREEITEM, String)>> = const { RefCell::new(Vec::new()) }; // the top rows of the tree
 }
 
@@ -40,6 +45,26 @@ fn property(set: HDEVINFO, d: &SP_DEVINFO_DATA, what: u32) -> String {
     let mut b = [0u16; 512];
     let ok = unsafe { SetupDiGetDeviceRegistryPropertyW(set, d, what, null_mut(), b.as_mut_ptr().cast(), 1022, null_mut()) } != 0;
     if ok { from_w(&b) } else { String::new() } // a multi-string gives its first line
+}
+
+fn device_icons(tree: HWND) {
+    unsafe {
+        let mut images = SP_CLASSIMAGELIST_DATA { cbSize: size_of::<SP_CLASSIMAGELIST_DATA>() as u32, ..Default::default() };
+        if SetupDiGetClassImageList(&mut images) != 0 {
+            send(tree, TVM_SETIMAGELIST, TVSIL_NORMAL as usize, images.ImageList as isize);
+            IMAGES.set(Some(images));
+        }
+    }
+}
+
+fn class_icon(tree: HWND, item: HTREEITEM, data: &SP_DEVINFO_DATA) {
+    IMAGES.with_borrow(|images| {
+        let Some(images) = images else { return };
+        let mut index = 0;
+        if unsafe { SetupDiGetClassImageIndex(images, &data.ClassGuid, &mut index) } == 0 { return; }
+        let icon = TVITEMW { mask: TVIF_IMAGE | TVIF_SELECTEDIMAGE, hItem: item, iImage: index, iSelectedImage: index, ..Default::default() };
+        send(tree, TVM_SETITEMW, 0, &icon as *const _ as isize);
+    });
 }
 
 fn load() {
@@ -90,6 +115,7 @@ fn load() {
     for (class, mut ids) in groups {
         ids.sort_by_key(|&i| devs[i].name.to_lowercase());
         let top = node(tree, 0, &class, -1, true);
+        if let Some(&i) = ids.first() { class_icon(tree, top, &devs[i].data); }
         let mut unfold = open.contains(&class);
         CLASSES.with_borrow_mut(|c| c.push((top, class)));
         for i in ids {
@@ -101,6 +127,7 @@ fn load() {
                 _ => format!("⚠ {}", d.name),
             };
             let item = node(tree, top, &label, i as isize, false);
+            class_icon(tree, item, &d.data);
             if was == Some(d.data.DevInst) {
                 again = item;
             }
@@ -109,9 +136,17 @@ fn load() {
             expand(tree, top);
         }
     }
-    set_text(ctl_h(1), "");
+    let caption = t!("Выберите устройство, чтобы посмотреть сведения.", "Select a device to see its status and driver.");
+    set_text(ctl_h(1), caption);
+    console::redraw(unsafe { GetParent(tree) });
     if again != 0 {
         send(tree, TVM_SELECTITEM, TVGN_CARET as usize, again); // shows its details too
+    } else {
+        let first = tree_next(tree, TVGN_ROOT, 0);
+        if first != 0 {
+            send(tree, TVM_SELECTITEM, TVGN_CARET as usize, first);
+            describe();
+        }
     }
 }
 
@@ -130,14 +165,100 @@ fn problem_text(code: u32) -> String {
     }
 }
 
+fn properties(edit: HWND, summary: &str) {
+    use crate::richedit::{CHARFORMATW, EM_SETCHARFORMAT};
+    if !RICH.get() {
+        set_text(edit, summary);
+        return;
+    }
+    const CFM_SIZE: u32 = 0x8000_0000;
+    const CFM_BOLD: u32 = 1;
+    const SCF_SELECTION: usize = 1;
+    let mut body = String::new();
+    let mut headings = Vec::new();
+    for line in summary.lines().skip(1).filter(|line| !line.is_empty()) {
+        if !body.is_empty() { body.push_str("\r\r"); }
+        if let Some((label,value)) = line.split_once(": ") {
+            let start = body.encode_utf16().count();
+            body.push_str(label);
+            headings.push((start,body.encode_utf16().count() as isize));
+            body.push('\r');
+            body.push_str(value);
+        } else {
+            body.push_str(line);
+        }
+    }
+    send(edit, WM_SETREDRAW, 0, 0);
+    set_text(edit, &body);
+    let mut style = CHARFORMATW {
+        cbSize:size_of::<CHARFORMATW>() as u32, dwMask:CFM_SIZE | CFM_BOLD, dwEffects:0,
+        yHeight:210, yOffset:0, crTextColor:0, bCharSet:0, bPitchAndFamily:0, szFaceName:[0;32],
+    };
+    send(edit,EM_SETCHARFORMAT,crate::richedit::SCF_ALL as usize,&style as *const _ as isize);
+    style.dwEffects = CFM_BOLD;
+    style.yHeight = 190;
+    for (start,end) in headings {
+        send(edit,EM_SETSEL,start,end);
+        send(edit,EM_SETCHARFORMAT,SCF_SELECTION,&style as *const _ as isize);
+    }
+    send(edit,EM_SETSEL,0,0);
+    send(edit,WM_VSCROLL,SB_TOP as usize,0);
+    send(edit,WM_SETREDRAW,1,0);
+}
+
 fn describe() {
-    let s = selected_dev().map_or(String::new(), |d| {
+    let h = unsafe { GetParent(ctl_h(0)) };
+    let table = unsafe { GetDlgItem(h, console::GROUP) };
+    let device = selected_dev();
+    let leaf = device.is_some();
+    MEMBERS.set(Vec::new());
+    TITLE.set(String::new());
+    send(table, WM_SETREDRAW, 0, 0);
+    clear(table);
+    let s = device.map_or_else(|| {
+        let item = tree_next(ctl_h(0), TVGN_CARET, 0);
+        let group = CLASSES.with_borrow(|classes| classes.iter().find(|(id,_)| *id == item).map(|(_, name)| name.clone()));
+        group.map_or_else(String::new, |name| {
+            TITLE.set(name.clone());
+            let mut names = Vec::new();
+            let mut child = tree_next(ctl_h(0), TVGN_CHILD, item);
+            while child != 0 {
+                if let Some(index) = tree_param(ctl_h(0), child) {
+                    DEVS.with_borrow(|v| {
+                        if let Some(d) = v.get(index as usize) {
+                            let status = if d.absent { t!("Не подключено","Not connected").into() } else { problem_text(d.problem) };
+                            row(table, &[&d.name, &status]);
+                            let mut icon = TVITEMW { mask: TVIF_IMAGE, hItem: child, ..Default::default() };
+                            send(ctl_h(0), TVM_GETITEMW, 0, &mut icon as *mut _ as isize);
+                            let image = LVITEMW { mask: LVIF_IMAGE, iItem: names.len() as i32, iImage: icon.iImage, ..Default::default() };
+                            send(table, LVM_SETITEMW, 0, &image as *const _ as isize);
+                            MEMBERS.with_borrow_mut(|items| items.push(child));
+                            names.push(format!("{}  ·  {status}", d.name));
+                        }
+                    });
+                }
+                child = tree_next(ctl_h(0), TVGN_NEXT, child);
+            }
+            format!("{name}\r\n\r\n{}", names.join("\r\n\r\n"))
+        })
+    }, |d| {
+        TITLE.set(d.name.clone());
         let status = if d.absent { t!("Не подключено", "Not connected", ar: "غير متصل", zh: "未连接", tw: "未連線", uk: "Не підключено", es: "No conectado", fr: "Non connecté", de: "Nicht angeschlossen", tr: "Bağlı değil", pl: "Nie podłączono").into() } else { problem_text(d.problem) };
         let driver = driver::line(&d.data);
         let driver = if driver.is_empty() { driver } else { format!("{}: {driver}\r\n", t!("Драйвер", "Driver", ar: "برنامج التشغيل", ja: "ドライバー", pt: "Driver", zh: "驱动程序", es: "Controlador", de: "Treiber", fr: "Pilote", tr: "Sürücü", tw: "驅動程式", uk: "Драйвер", pl: "Sterownik")) };
         format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\n{driver}ID: {}", d.name, t!("Состояние", "Status", ar: "الحالة", zh: "状态", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum", pl: "Stan"), status, t!("Изготовитель", "Manufacturer", ar: "الشركة المصنّعة", zh: "制造商", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici", pl: "Producent"), d.maker, t!("Класс", "Class", ar: "الفئة", zh: "类别", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf", pl: "Klasa"), d.class, d.hwid)
     });
-    set_text(ctl_h(1), &s);
+    if leaf { properties(ctl_h(1), &s); }
+    SUMMARY.set(s);
+    send(table, WM_SETREDRAW, 1, 0);
+    unsafe {
+        let back = GetDlgItem(h,console::SWITCH as i32);
+        set_text(back,t!("Назад", "Back"));
+        for (control, show) in [(table,!leaf), (back,leaf), (ctl_h(1),leaf)] {
+            ShowWindow(control, if show { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+    console::redraw(h);
 }
 
 fn change(h: HWND, enable: bool) {
@@ -226,7 +347,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     match msg {
         WM_CREATE => {
             let tree = tree(h, 1);
-            let info = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 2);
+            let group = list(h, console::GROUP as usize, &[(t!("Устройство", "Device"), 260), (t!("Состояние", "Status"), 150)]);
+            unsafe {
+                SetWindowLongW(group, GWL_STYLE, GetWindowLongW(group, GWL_STYLE) | LVS_NOSORTHEADER as i32);
+                let rows = ImageList_Create(px(20),px(35),ILC_COLOR32,1,1);
+                if rows != 0 { send(group,LVM_SETIMAGELIST,LVSIL_SMALL as usize,rows as isize); }
+            }
+            send(group, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize);
+            let library = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(windows_sys::w!("Msftedit.dll")) };
+            let class = if library.is_null() {"EDIT"} else {"RICHEDIT50W"};
+            RICH.set(!library.is_null());
+            let info = ctl(h, class, "", WS_TABSTOP | WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32, 0, 2);
             CTL.set([tree as isize, info as isize]);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[
                 (1, t!("Включить", "Enable", ar: "تمكين", zh: "启用", tw: "啟用", uk: "Увімкнути", es: "Habilitar", fr: "Activer", de: "Aktivieren", tr: "Etkinleştir", pl: "Włącz")),
@@ -241,16 +372,48 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 (4, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", zh: "刷新\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5", pl: "Odśwież\tF5")),
                 (5, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", zh: "以管理员身份重新启动", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat", pl: "Uruchom ponownie jako administrator")),
             ])]);
+            console::attach(h, &[tree,group]);
+            device_icons(tree);
+            unsafe {
+                let flags = GetWindowLongW(tree, GWL_STYLE) as u32;
+                SetWindowLongW(tree, GWL_STYLE, (flags & !TVS_HASLINES) as i32);
+            }
+            send(tree, TVM_SETEXTENDEDSTYLE, TVS_EX_DOUBLEBUFFER as usize, TVS_EX_DOUBLEBUFFER as isize);
+            send(tree, TVM_SETITEMHEIGHT, px(31) as usize, 0);
+            send(tree, TVM_SETINDENT, px(22) as usize, 0);
             load();
         }
-        WM_SIZE => {
-            let (cx, cy) = client(h);
-            place(ctl_h(0), 0, 0, cx * 3 / 5, cy);
-            place(ctl_h(1), cx * 3 / 5, 0, cx - cx * 3 / 5, cy);
+        WM_GETMINMAXINFO => console::minimum(lp),
+        WM_SIZE => console::Layout::arrange(h, ctl_h(0), ctl_h(1), None),
+        WM_PAINT => {
+            let sub = if HIDDEN.get() { t!("Все устройства", "All devices") } else { t!("Подключенные устройства", "Connected devices") };
+            TITLE.with_borrow(|title| console::Layout::paint(h, None, DEVS.with_borrow(Vec::len), sub, title));
         }
+        WM_COMMAND if wp == console::COPY && lp != 0 => SUMMARY.with_borrow(|s| copy_text(h,s)),
+        WM_COMMAND if wp == console::SWITCH && lp != 0 => {
+            let tree = ctl_h(0);
+            let parent = tree_next(tree,TVGN_PARENT,tree_next(tree,TVGN_CARET,0));
+            if parent != 0 {
+                send(tree,TVM_SELECTITEM,TVGN_CARET as usize,parent);
+                unsafe { SetFocus(tree); }
+            }
+        }
+        WM_COMMAND if console::command(h, wp, lp, 4) => {}
         WM_NOTIFY => {
-            if notification(lp) == (1, TVN_SELCHANGEDW) {
+            if notification(lp) == (console::GROUP as usize, NM_CUSTOMDRAW) {
+                let images = send(ctl_h(0),TVM_GETIMAGELIST,TVSIL_NORMAL as usize,0);
+                return console::report(lp,Some(images));
+            } else if notification(lp) == (1, TVN_SELCHANGEDW) {
                 describe();
+            } else if notification(lp) == (console::GROUP as usize, LVN_ITEMACTIVATE) {
+                let at = unsafe { (*(lp as *const NMITEMACTIVATE)).iItem };
+                let child = MEMBERS.with_borrow(|items| items.get(at as usize).copied());
+                if let Some(item) = child {
+                    let tree = ctl_h(0);
+                    send(tree,TVM_SELECTITEM,TVGN_CARET as usize,item);
+                    send(tree,TVM_ENSUREVISIBLE,0,item);
+                    unsafe { SetFocus(tree); }
+                }
             }
         }
         WM_CONTEXTMENU if wp as isize == CTL.get()[0] => menu::open(h, lp),
@@ -270,7 +433,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             _ => {}
         },
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => {
+            if let Some(images) = IMAGES.take() {
+                send(ctl_h(0), TVM_SETIMAGELIST, TVSIL_NORMAL as usize, 0);
+                unsafe { SetupDiDestroyClassImageList(&images); }
+            }
+            console::detach(h);
+            unsafe { PostQuitMessage(0) };
+        }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0

@@ -33,9 +33,8 @@ pub(super) fn said<'a>(e: &'a Evt, publishers: &mut Publishers) -> &'a str {
 }
 
 /// What the lower box shows: the text and the raw XML; only the XML when there is no text.
-pub(super) fn message(e: &Evt) -> String {
-    match said(e, &mut Publishers::default()) {
-        "" => e.xml.clone(),
-        text => format!("{text}\n\n{}", e.xml),
-    }
+pub(super) fn message(e: &Evt, xml: bool) -> &str {
+    if xml { return &e.xml; }
+    let text = said(e, &mut Publishers::default());
+    if text.is_empty() { &e.xml } else { text }
 }

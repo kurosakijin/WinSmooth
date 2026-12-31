@@ -1,11 +1,11 @@
 use std::{path::PathBuf, ptr::null_mut, process::Command};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, GetSysColorBrush},
     System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::EnableWindow, Shell::ShellExecuteW, WindowsAndMessaging::*},
 };
 use winrust_common::{launch, t};
+mod view;
 
 pub(crate) fn requested(args: &[String], safe: bool, ours: bool) -> Option<bool> {
     match args {
@@ -51,6 +51,21 @@ fn open(h: HWND, id: usize) {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
+            WM_ERASEBKGND => 1,
+            WM_PAINT => { view::paint(h); 0 }
+            WM_DRAWITEM => view::button(h,l),
+            WM_SIZE => { view::arrange(h); 0 }
+            WM_DPICHANGED => {
+                let r = &*(l as *const RECT);
+                SetWindowPos(h,null_mut(),r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE|SWP_NOZORDER);
+                view::arrange(h);
+                0
+            }
+            WM_THEMECHANGED | WM_SETTINGCHANGE => {
+                winrust_common::style::refresh_windows_look();
+                view::theme(h);
+                0
+            }
             WM_COMMAND if (100..107).contains(&w) && l != 0 => { open(h, w-100); 0 }
             WM_CLOSE if GetWindowLongPtrW(h,GWLP_USERDATA) != 0 => {
                 MessageBoxW(h,wide(t!("Выйдите из системы или перезагрузите компьютер с помощью Ctrl+Alt+Del.",
@@ -71,30 +86,31 @@ pub(crate) fn show(auto: bool) {
         let existing = FindWindowW(class,null_mut());
         if !existing.is_null() { ShowWindow(existing,SW_RESTORE); SetForegroundWindow(existing); return; }
         RegisterClassW(&WNDCLASSW {
-            lpszClassName:class, hInstance:instance, lpfnWndProc:Some(proc), hbrBackground:GetSysColorBrush(COLOR_WINDOW),
+            lpszClassName:class, hInstance:instance, lpfnWndProc:Some(proc),
             hCursor:LoadCursorW(null_mut(),IDC_ARROW), ..Default::default()
         });
-        let h = CreateWindowExW(0,class,windows_sys::w!("WinSmooth Recovery"),WS_CAPTION|WS_SYSMENU,
-            CW_USEDEFAULT,CW_USEDEFAULT,420,300,null_mut(),null_mut(),instance,null_mut());
+        let (width, height) = view::dimensions();
+        let pos = winrust_common::place::centered(width, height);
+        let h = CreateWindowExW(0,class,windows_sys::w!("WinSmooth Recovery"),WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN,
+            pos.x,pos.y,pos.w,pos.h,null_mut(),null_mut(),instance,null_mut());
         if h.is_null() {
             if auto { open(h,5); }
             return;
         }
         SetWindowLongPtrW(h,GWLP_USERDATA,auto as isize);
-        let label = if auto { t!("Безопасный режим. Выберите программу.","Safe Mode. Choose a tool to start.") }
-            else { t!("Выберите программу для восстановления.","Choose a recovery tool.") };
-        let font = GetStockObject(DEFAULT_GUI_FONT) as usize;
-        let text = CreateWindowExW(0,windows_sys::w!("STATIC"),wide(label).as_ptr(),WS_CHILD|WS_VISIBLE,18,17,362,22,h,null_mut(),instance,null_mut());
-        SendMessageW(text,WM_SETFONT,font,0);
+        view::theme(h);
         for (i,(name, path, _)) in tools().into_iter().enumerate() {
-            let x = 16 + (i as i32 % 2) * 190;
-            let y = 47 + (i as i32 / 2) * 50;
-            let b = CreateWindowExW(0,windows_sys::w!("BUTTON"),wide(name).as_ptr(),WS_CHILD|WS_VISIBLE|WS_TABSTOP,
-                x,y,if i == 6 { 372 } else { 182 },40,h,(100+i) as _,instance,null_mut());
-            SendMessageW(b,WM_SETFONT,font,0);
+            let b = CreateWindowExW(0,windows_sys::w!("BUTTON"),wide(name).as_ptr(),WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW as u32,
+                0,0,0,0,h,(100+i) as _,instance,null_mut());
+            windows_sys::Win32::UI::Shell::SetWindowSubclass(b, Some(view::hover), 1, 0);
+            if path.is_file() { view::set_icon(b,&path); }
+            if i == 6 { view::window_icon(h,b); }
             EnableWindow(b,path.is_file() as i32);
         }
+        view::arrange(h);
         ShowWindow(h,SW_SHOWNORMAL);
+        let first = GetNextDlgTabItem(h,null_mut(),0);
+        if !first.is_null() { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(first); }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg,null_mut(),0,0) > 0 {
             if IsDialogMessageW(h,&msg) == 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }

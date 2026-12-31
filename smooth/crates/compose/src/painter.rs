@@ -263,6 +263,18 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
+    pub fn caret(&self, x: f32, y: f32, up: bool, col: Color) {
+        let dy = if up { -1.0 } else { 1.0 };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(x - 4.0, y - dy * 2.0), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(v2(x + 4.0, y - dy * 2.0));
+            s.AddLine(v2(x, y + dy * 3.0));
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }

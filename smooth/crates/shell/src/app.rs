@@ -1911,6 +1911,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
+                        self.st.quick_more = false;
                         let _ = self.to.net.send(net::Cmd::Refresh);
                         let _ = self.to.net.send(net::Cmd::Devices);
                     }

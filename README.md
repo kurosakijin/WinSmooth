@@ -59,7 +59,7 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 <tr>
 <td width="50%" valign="top">
 <a href="docs/images/tray-quick.png"><img src="docs/images/tray-quick.png" width="100%" alt="Quick Settings in WinSmooth"></a>
-<p><strong>Quick Settings</strong><br>Open with <kbd>Win</kbd> + <kbd>A</kbd>. Scroll through tiles while the brightness, volume and tray controls stay in place.</p>
+<p><strong>Quick Settings</strong><br>Open with <kbd>Win</kbd> + <kbd>A</kbd>. Select a dot to switch pages. Tray icons wrap into rows below volume.</p>
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/sound.png"><img src="docs/images/sound.png" width="100%" alt="Sound in WinSmooth"></a>
@@ -234,21 +234,23 @@ Open any screenshot for the full image. Shell previews use sample data. The cont
 <tr>
 <td width="50%" valign="top">
 <a href="docs/images/devices.png"><img src="docs/images/devices.png" width="100%" alt="Device Manager in WinSmooth"></a>
-<p><strong>Device Manager</strong><br>Browse hardware by category and inspect devices.</p>
+<p><strong>Device Manager</strong><br>Choose a hardware category to compare device status. Open <a href="docs/images/device-details.png">device details</a> to inspect the driver, copy hardware information or manage the device from Actions.</p>
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/events.png"><img src="docs/images/events.png" width="100%" alt="Event Viewer in WinSmooth"></a>
-<p><strong>Event Viewer</strong><br>Filter Windows logs by level, source, event ID or text. WinTools also includes Disk Management and a notification utility.</p>
+<p><strong>Event Viewer</strong><br>Filter a log by severity, source, event ID or text. See the totals for matching events and switch between the message and its XML.</p>
 </td>
 </tr>
 </table>
 
+WinTools also includes Disk Management and a notification utility.
+
 ## Updates and recovery
 
-- **Update** from setup to refresh installed components. Scheduled updates can install automatically or ask first. WinSmooth checks the signed release manifest and the installer digest before applying a download.
+- **Update** from setup to refresh installed components. With automatic updates enabled, Task Scheduler checks for releases every hour, even when Windows Explorer is closed. Choose automatic installation or a notification first. WinSmooth verifies the signed manifest and installer digest before applying a download.
 - **Remove WinSmooth** from setup to restore the Windows shell. Removal cannot recover deleted files or packages removed by cleanup.
 - **If the desktop is unavailable**, press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd>, select **Run new task** and enter the full path to your saved installer. You can also run `explorer.exe` to open Windows Explorer.
-- **WinSmooth Recovery** gives you access to setup, Task Manager and a command prompt when the WinSmooth sign-in shell enters recovery.
+- **WinSmooth Recovery** lets you start the taskbar, rescue files in Explorer, read logs in Notepad and open Task Manager, Control Panel or Command Prompt. Open setup to update or remove WinSmooth.
 
 ![WinSmooth recovery tools](docs/images/recovery.png)
 

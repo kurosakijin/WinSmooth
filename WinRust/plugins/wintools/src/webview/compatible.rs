@@ -31,7 +31,7 @@ fn host(hwnd:HWND)->Option<ICoreWebView2Controller> {
 
 fn content(html:&str)->Option<String>{
     let prefix=r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'"><style>:root{color-scheme:light dark}body{margin:24px;font:15px/1.5 'Segoe UI',sans-serif;overflow-wrap:anywhere}img{max-width:100%}</style>"#;
-    (prefix.len()+html.len()<=winrust_common::webview::MAX_BYTES as usize - 1).then(||format!("{prefix}{html}"))
+    (prefix.len()+html.len() < winrust_common::webview::MAX_BYTES as usize).then(||format!("{prefix}{html}"))
 }
 
 fn local_navigation(target:&str,initial:bool)->bool {

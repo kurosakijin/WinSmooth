@@ -654,8 +654,17 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let surface = self.screens[n].surface(slot).map(|s| &s.what);
+        if matches!(surface, Some(What::Quick(Quick::Main))) && !matches!(place, Some(Place::Body(_))) {
+            if delta != 0 && self.st.quick_more != (delta < 0) {
+                self.st.quick_more = delta < 0;
+                self.hover = None;
+                self.dirty |= topic::VIEW;
+            }
+            return;
+        }
+        let bar = matches!(surface, Some(What::Island(Island::Pill | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;

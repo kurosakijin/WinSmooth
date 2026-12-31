@@ -246,7 +246,8 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
             let mut it: MENUITEMINFOW = std::mem::zeroed();
             it.cbSize = size_of::<MENUITEMINFOW>() as u32;
             it.fMask = MIIM_DATA;
-            GetMenuItemInfoW(GetMenu(h), id as u32, 0, &mut it);
+            let bar = GetMenu(h);
+            GetMenuItemInfoW(if bar.is_null() { console::actions(h) } else { bar }, id as u32, 0, &mut it);
             AppendMenuW(m, MF_OWNERDRAW, id, it.dwItemData as *const u16);
         }
         theme::menu_bg(m);
@@ -257,6 +258,7 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
 }
 
 
+pub mod console;
 mod controls;
 mod dialogs;
 
@@ -271,6 +273,7 @@ pub const KIND_FLAT: usize = 2;
 pub const KIND_FLAT_STRIP: usize = 3; // flat, on the darker tab strip
 pub const KIND_ACCENT: usize = 4;
 pub const KIND_ICON: usize = 5;
+pub const KIND_COMMAND: usize = 6;
 
 pub fn set_kind(button: HWND, kind: usize) {
     unsafe { SetPropW(button, w("wr-kind").as_ptr(), kind as HANDLE) };

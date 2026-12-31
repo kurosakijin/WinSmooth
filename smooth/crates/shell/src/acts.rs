@@ -428,6 +428,10 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::QuickPage(more) => {
+                self.st.quick_more = more;
+                self.dirty |= topic::VIEW;
+            }
             Act::GamePage(page) => {
                 self.st.game_page = page;
                 self.dirty |= topic::VIEW;

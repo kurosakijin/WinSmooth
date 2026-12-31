@@ -63,6 +63,8 @@ unsafe fn text(dc: HDC, face: &str, size: i32, s: &str, r: RECT, color: u32, fla
     width
 }
 
+/// # Safety
+/// Use the live menu owner and the matching WM_MEASUREITEM record on its UI thread.
 pub unsafe fn measure(h: HWND, m: &mut MEASUREITEMSTRUCT, label: &str) {
     let px = scale(h);
     if label.is_empty() {
@@ -80,6 +82,8 @@ pub unsafe fn measure(h: HWND, m: &mut MEASUREITEMSTRUCT, label: &str) {
     m.itemHeight = px(34) as u32;
 }
 
+/// # Safety
+/// The owner and the menu item's drawing context must remain valid during WM_DRAWITEM.
 pub unsafe fn draw(h: HWND, d: &DRAWITEMSTRUCT, label: &str, radio: bool) {
     let px = scale(h);
     let look = appearance();
@@ -169,6 +173,9 @@ unsafe extern "system" fn owner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: u
 }
 
 /// Track an application-created menu on its owner's thread. Leave shell extensions and native system menus alone.
+///
+/// # Safety
+/// Keep the owner, menu and submenus alive until tracking and all menu callbacks return.
 pub unsafe fn track(menu: HMENU, flags: u32, x: i32, y: i32, h: HWND) -> i32 {
     let show = || TrackPopupMenuEx(menu, flags | TPM_NOANIMATION, x, y, h, std::ptr::null());
     if appearance().contrast { return show(); }

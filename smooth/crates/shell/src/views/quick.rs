@@ -58,7 +58,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Gaming => 328.0,
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + 2.0 * TILE_ROW + GAP + sliders * 48.0 + tray_height(st) + FOOTER
+            PAD * 2.0 + 2.0 * TILE_ROW + GAP + sliders * 48.0 + tray_height(tray(st).len()) + FOOTER
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
@@ -388,15 +388,64 @@ fn level(ui: &mut Ui, mut row: Rect, glyph: char, label: &str, slide: Slide, val
     spot.tip = Some(percent(v));
 }
 
-fn tray_height(st: &State) -> f32 {
-    if st.tray.iter().any(|i| i.available()) { 44.0 } else { 0.0 }
+const TRAY_COLUMNS: usize = 10;
+const TRAY_ROW: f32 = 34.0;
+
+fn tray_height(count: usize) -> f32 {
+    if count == 0 { 0.0 } else { count.div_ceil(TRAY_COLUMNS) as f32 * TRAY_ROW + 10.0 }
+}
+
+fn tray_grid(ui: &mut Ui, a: Rect, icons: &[usize]) {
+    let step = a.w / TRAY_COLUMNS as f32;
+    for (index, &icon) in icons.iter().enumerate() {
+        let x = a.x + (index % TRAY_COLUMNS) as f32 * step;
+        let y = a.y + (index / TRAY_COLUMNS) as f32 * TRAY_ROW;
+        tray_icon(ui, icon, rect(x, y, step, TRAY_ROW));
+    }
+}
+
+fn page_rail(tiles: Rect, row: f32, height: f32) -> Rect {
+    let middle = tiles.y + (row + height) * 0.5;
+    rect(tiles.right() + 4.0, middle - 21.0, 24.0, 42.0)
+}
+
+fn pager(ui: &mut Ui, rail: Rect) {
+    let more = ui.st.quick_more;
+    let c = ui.c;
+    let (x, y) = rail.center_point();
+    let direction = if more { -1.0 } else { 1.0 };
+    for second in [false, true] {
+        let active = more == second;
+        let cy = if active { y - direction * 14.0 } else { y };
+        let hit = if active { rect(rail.x, cy - 7.0, rail.w, 14.0) }
+            else { rect(rail.x, y + direction * 7.0 - 14.0, rail.w, 28.0) };
+        let label = if second { tr("Shortcuts") } else { tr("Quick settings") };
+        let spot = ui.spot(hit, label, 7.0, Act::QuickPage(second));
+        spot.role = Role::Toggle(active);
+        spot.glow = None;
+        ui.p.circle(x, cy, if active { 3.0 } else { 2.0 }, if active { c.text } else { c.text.alpha(0.48) });
+    }
+    ui.p.caret(x, y + direction * 14.0, more, c.dim);
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
     let sliders = if brightness(ui.st, ui.ctx).is_some() { 96.0 } else { 48.0 };
-    let room = a.h - GAP - FOOTER - sliders - tray_height(ui.st);
-    let tiles = a.cut_top(room.max(0.0)).inset(6.0, 0.0);
-    ui.out.body = Some((tiles, 4.0 * TILE_ROW));
+    let space = (a.h - GAP - FOOTER - sliders).max(0.0);
+    let required = tray_height(tray(ui.st).len());
+    let min_tiles = (space - required.min(TRAY_ROW + 10.0)).clamp(0.0, 144.0);
+    let mut tiles = a.cut_top((space - required).clamp(min_tiles, 2.0 * TILE_ROW));
+    tiles.cut_right(12.0);
+    let row = tiles.h * 0.5;
+    let height = (row - 8.0).clamp(0.0, 74.0);
+    let rail = page_rail(tiles, row, height);
+    if ui.st.quick_more {
+        shortcuts(ui, tiles, row, height);
+    } else {
+        let first = tiles.cut_top(row).cut_top(height).columns(3, 12.0);
+        let second = tiles.cut_top(height).columns(3, 12.0);
+        wireless(ui, &ui.st.net, first, second);
+    }
+    pager(ui, rail);
     a.cut_top(GAP);
     controls(ui, a);
 }
@@ -462,14 +511,14 @@ fn controls(ui: &mut Ui, mut a: Rect) {
 
     let icons = tray(st);
     if !icons.is_empty() {
-        let mut row = a.cut_top(36.0);
-        let more = row.cut_right(36.0);
-        let count = icons.len().min((row.w / 36.0) as usize);
-        for i in icons.into_iter().take(count) {
-            tray_icon(ui, i, row.cut_left(36.0));
+        let visible = (a.h - FOOTER - 10.0).max(0.0);
+        let full = tray_height(icons.len()) - 10.0;
+        let grid = a.cut_top(visible);
+        if full > visible + 0.5 {
+            ui.out.body = Some((grid, full));
+        } else {
+            tray_grid(ui, grid, &icons);
         }
-        let title = tr("Tray icons");
-        ui.icon_button(more, g::MORE, title, Act::Open(What::Quick(Quick::Tray))).tip = Some(title.into());
     }
     let mut foot = a.cut_bottom(FOOTER);
     let y = foot.y - 4.0;
@@ -480,6 +529,10 @@ fn controls(ui: &mut Ui, mut a: Rect) {
     ui.p.unclip();
     ui.p.fill(rect(0.0, y, ui.p.area().w, 1.0), 0.0, c.text.alpha(0.09));
     foot.y += 3.0;
+    if !icons.is_empty() {
+        let title = tr("Show on the bar");
+        ui.icon_button(foot.cut_right(34.0), g::MORE, title, Act::Open(What::Quick(Quick::Tray))).tip = Some(title.into());
+    }
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
@@ -498,7 +551,7 @@ fn controls(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-fn shortcuts(ui: &mut Ui, mut a: Rect) {
+fn shortcuts(ui: &mut Ui, mut a: Rect, row: f32, height: f32) {
     let st = ui.st;
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
     let tiles: [(char, &str, Option<bool>, Act); 6] = [
@@ -511,12 +564,11 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
     ];
     let mut it = tiles.into_iter();
     for _ in 0..2 {
-        for r in a.cut_top(74.0).columns(3, 14.0) {
+        for r in a.cut_top(row).cut_top(height).columns(3, 12.0) {
             if let Some((gl, l, on, act)) = it.next() {
                 small(ui, r, gl, l, on, act);
             }
         }
-        a.cut_top(TILE_ROW - 74.0);
     }
 }
 
@@ -685,12 +737,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
             a.cut_top(4.0);
             sessions(ui, a);
         }
-        Quick::Main => {
-            let first = a.cut_top(TILE_ROW).cut_top(74.0).columns(3, 14.0);
-            let second = a.cut_top(TILE_ROW).cut_top(74.0).columns(3, 14.0);
-            wireless(ui, &st.net, first, second);
-            shortcuts(ui, a);
-        }
+        Quick::Main => tray_grid(ui, a, &tray(st)),
         _ => {}
     }
 }
@@ -734,6 +781,26 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pager_centers_on_visible_tiles_excluding_the_trailing_gap() {
+        for row in [72.0f32, 84.0, 96.0] {
+            let area = rect(PAD, PAD, W-2.0*PAD-12.0, 2.0*row);
+            let height = (row-8.0).min(74.0);
+            let rail = page_rail(area,row,height);
+            assert_eq!(rail.cy() - area.y, area.y + row + height - rail.cy());
+            assert_eq!(rail.cx()-area.right(), PAD);
+            assert_eq!(rail.right(), W);
+        }
+    }
+
+    #[test]
+    fn tray_wraps_at_each_full_row() {
+        assert_eq!(tray_height(0), 0.0);
+        assert_eq!(tray_height(1), tray_height(10));
+        assert_eq!(tray_height(11), tray_height(10) + TRAY_ROW);
+        assert_eq!(tray_height(31), 4.0 * TRAY_ROW + 10.0);
+    }
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

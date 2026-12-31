@@ -55,6 +55,24 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
     let caption = text(h);
     unsafe { SelectObject(c.hdc, send(h, WM_GETFONT, 0, 0) as HFONT) };
     match kind {
+        KIND_COMMAND => {
+            let base = draw::card();
+            let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
+            fill(c.hdc, &c.rc, base);
+            let face = if pressed { p.active } else { mix(p.bg, p.hover, level) };
+            unsafe { winrust_common::dialog::control_face(c.hdc, c.rc, px(6), face, border); }
+            let id = unsafe { GetDlgCtrlID(h) };
+            if id == console::SWITCH as i32 {
+                label(c.hdc, &caption, c.rc, p.text, DT_CENTER | DT_END_ELLIPSIS);
+                return Some(CDRF_SKIPDEFAULT as isize);
+            }
+            let refresh = id != 701;
+            let r = if refresh { RECT { right: px(31), ..c.rc } } else { RECT { left: c.rc.right-px(28), ..c.rc } };
+            let glyph = if id == console::COPY as i32 { "\u{E8C8}" } else if refresh { "\u{E72C}" } else { "\u{E70D}" };
+            draw::glyph(c.hdc, glyph, r, p.text, if refresh { 10 } else { 8 });
+            let body = if refresh { RECT { left: px(23), ..c.rc } } else { RECT { right: r.left+px(6), ..c.rc } };
+            label(c.hdc, &caption, body, p.text, DT_CENTER | DT_END_ELLIPSIS);
+        }
         KIND_TAB => {
             let s = strip();
             fill(c.hdc, &c.rc, s);

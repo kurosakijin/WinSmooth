@@ -41,6 +41,9 @@ impl Drop for Evt {
 }
 
 thread_local! {
+    static LEVEL_COUNTS: Cell<[usize; 3]> = const { Cell::new([0; 3]) };
+    static XML: Cell<bool> = const { Cell::new(false) };
+    static TITLE: RefCell<String> = const { RefCell::new(String::new()) };
     static EVENTS: RefCell<Vec<Evt>> = const { RefCell::new(Vec::new()) };
     static CTL: Cell<[isize; 5]> = const { Cell::new([0; 5]) }; // log combo, list, message, level combo, search
     static ROWS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) }; // list row -> event
@@ -89,7 +92,8 @@ fn show() {
         rows::sort(&mut rows, v);
         rows
     });
-    for &i in &rows {
+    let mut counts = [0; 3];
+    for (at, &i) in rows.iter().enumerate() {
         let Some(cells) = EVENTS.with_borrow(|v| {
             v.get(i).map(|e| {
                 let field = |tag, attr| field(&e.xml, tag, attr).unwrap_or("").to_string();
@@ -97,12 +101,26 @@ fn show() {
             })
         }) else { continue };
         row(ctl_h(1), &cells.each_ref().map(String::as_str));
+        let image = if cells[0] == level("1") || cells[0] == level("2") { 0 }
+            else if cells[0] == level("3") { 1 } else { 2 };
+        counts[image as usize] += 1;
+        let icon = LVITEMW { mask: LVIF_IMAGE, iItem: at as i32, iImage: image, ..Default::default() };
+        send(ctl_h(1), LVM_SETITEMW, 0, &icon as *const _ as isize);
     }
     send(ctl_h(1), WM_SETREDRAW, 1, 0);
     let again = was.and_then(|i| rows.iter().position(|&r| r == i));
+    LEVEL_COUNTS.set(counts);
+    TITLE.set(String::new());
     ROWS.set(rows);
-    if let Some(row) = again {
+    let parent = unsafe { GetParent(ctl_h(1)) };
+    for id in [console::COPY, console::SWITCH] {
+        unsafe { ShowWindow(GetDlgItem(parent, id as i32), if counts == [0;3] { SW_HIDE } else { SW_SHOWNA }); }
+    }
+    console::redraw(parent);
+    if let Some(row) = again.or_else(|| ROWS.with_borrow(|r| (!r.is_empty()).then_some(0))) {
         select(ctl_h(1), row); // shows its text too
+    } else {
+        set_text(ctl_h(2), t!("Нет подходящих событий.", "No matching events."));
     }
 }
 
@@ -202,6 +220,18 @@ fn load(h: HWND) {
     show();
 }
 
+fn details(h: HWND) {
+    let Some(index) = selected(ctl_h(1)).and_then(|row| ROWS.with_borrow(|rows| rows.get(row).copied())) else { return };
+    EVENTS.with_borrow(|items| {
+        let Some(event) = items.get(index) else { return };
+        let id = field(&event.xml, "EventID", None).unwrap_or("");
+        TITLE.set(format!("{} {id}  ·  {}", t!("Событие", "Event"), event.provider));
+        let content = message(event, XML.get());
+        set_text(ctl_h(2), &content.replace("\r\n", "\n").replace('\n', "\r\n"));
+    });
+    console::redraw(h);
+}
+
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -222,24 +252,36 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             CTL.set([combo as isize, list as isize, text as isize, level as isize, search as isize]);
             sort_mark(list, rows::sorted_by().0, rows::sorted_by().1);
             menu(h, &[(t!("Действие", "Action", ar: "الإجراء", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &[(8, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ar: "نسخ\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C", pl: "Kopiuj\tCtrl+C")), (0, ""), (2, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5", pl: "Odśwież\tF5")), (9, t!("Открыть сохранённый журнал…", "Open saved log…", ar: "فتح سجل محفوظ…", ja: "保存されたログを開く…", pt: "Abrir log salvo…", zh: "打开保存的日志…", es: "Abrir registro guardado…", de: "Gespeichertes Protokoll öffnen…", fr: "Ouvrir un journal enregistré…", tr: "Kayıtlı günlüğü aç…", tw: "開啟已儲存的記錄檔…", uk: "Відкрити збережений журнал…", pl: "Otwórz zapisany dziennik…")), (6, t!("Экспорт в .evtx…", "Export as .evtx…", ar: "التصدير بصيغة .evtx…", tw: "匯出為 .evtx…", uk: "Експорт у .evtx…", es: "Exportar como .evtx…", fr: "Exporter en .evtx…", de: "Als .evtx exportieren…", tr: ".evtx olarak dışa aktar…", pl: "Eksportuj jako .evtx…")), (7, t!("Очистить журнал…", "Clear log…", ar: "مسح السجل…", tw: "清除記錄…", uk: "Очистити журнал…", es: "Borrar registro…", fr: "Effacer le journal…", de: "Protokoll löschen…", tr: "Günlüğü temizle…", pl: "Wyczyść dziennik…")), (3, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat", pl: "Uruchom ponownie jako administrator"))])]);
+            console::attach(h, &[list, text, search]);
+            console::filter(combo);
+            console::filter(level);
+            unsafe {
+                let row_height = if winrust_common::style::high_contrast() { 18 } else { 31 };
+                let icons = ImageList_Create(px(18), px(row_height), ILC_COLOR32 | ILC_MASK, 3, 1);
+                if icons != 0 {
+                    for kind in [IDI_ERROR, IDI_WARNING, IDI_INFORMATION] {
+                        let icon = LoadImageW(null_mut(),kind,IMAGE_ICON,px(18),px(18),LR_SHARED);
+                        if !icon.is_null() { ImageList_ReplaceIcon(icons,-1,icon as HICON); }
+                    }
+                    send(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, icons as isize);
+                }
+            }
         }
-        WM_SIZE => {
-            let (cx, cy) = client(h);
-            let (top, low) = (px(32), cy / 3);
-            place(ctl_h(0), px(4), px(4), px(380), px(400));
-            place(ctl_h(3), px(390), px(4), px(190), px(200));
-            place(ctl_h(4), px(586), px(4), cx - px(590), px(24));
-            place(ctl_h(1), 0, top, cx, cy - top - low);
-            place(ctl_h(2), 0, cy - low, cx, low);
+        WM_GETMINMAXINFO => console::minimum(lp),
+        WM_SIZE => console::Layout::arrange(h, ctl_h(1), ctl_h(2), Some([ctl_h(0), ctl_h(3), ctl_h(4)])),
+        WM_PAINT => TITLE.with_borrow(|title| console::Layout::paint(h, Some(LEVEL_COUNTS.get()), ROWS.with_borrow(Vec::len), &channel(), title)),
+        WM_COMMAND if wp == console::COPY && lp != 0 => copy::copy(h),
+        WM_COMMAND if wp == console::SWITCH && lp != 0 => {
+            XML.set(!XML.get());
+            set_text(lp as HWND, if XML.get() { t!("Текст", "Text") } else { "XML" });
+            details(h);
         }
+        WM_COMMAND if console::command(h, wp, lp, 2) => {}
         WM_NOTIFY => {
             let (id, code) = notification(lp);
+            if id == 2 && code == NM_CUSTOMDRAW { return console::report(lp,None); }
             if id == 2 && code == LVN_ITEMCHANGED {
-                let at = selected(ctl_h(1)).and_then(|i| ROWS.with_borrow(|r| r.get(i).copied()));
-                let text = at.and_then(|i| EVENTS.with_borrow(|v| v.get(i).map(message)));
-                if let Some(s) = text {
-                    set_text(ctl_h(2), &s.replace("\r\n", "\n").replace('\n', "\r\n"));
-                }
+                details(h);
             } else if id == 2 && code == LVN_COLUMNCLICK {
                 rows::clicked(unsafe { (*(lp as *const NMLISTVIEW)).iSubItem } as usize);
                 sort_mark(ctl_h(1), rows::sorted_by().0, rows::sorted_by().1);
@@ -268,7 +310,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 _ => {}
             }
         }
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => { console::detach(h); unsafe { PostQuitMessage(0) }; }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0

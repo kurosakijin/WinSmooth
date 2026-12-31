@@ -212,7 +212,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Gaming)
         }
         "gaming" => What::Quick(Quick::Gaming),
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "tray-quick" | "tray-shortcuts" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -240,7 +240,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.code = None;
                     return Some(vec![]);
                 }
-                "tray-quick" => What::Quick(Quick::Main),
+                "tray-quick" | "tray-shortcuts" => {
+                    st.quick_more = name == "tray-shortcuts";
+                    What::Quick(Quick::Main)
+                }
                 _ => What::Quick(Quick::Tray),
             }
         }
