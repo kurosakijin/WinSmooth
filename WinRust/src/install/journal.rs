@@ -25,6 +25,21 @@ impl Journal {
         Ok(j)
     }
 
+    pub(crate) fn game_dvr(install: bool) -> Result<(), String> {
+        let sid = super::session::task_sid();
+        if sid.is_empty() { return Err("Cannot identify the Game Bar user".into()); }
+        let journal = Self::open(&format!("game-dvr-{sid}"), Vec::new)?;
+        if install {
+            for (key, name) in ops::GAME_DVR {
+                journal.set_reg(key, name, "REG_DWORD", "0")?;
+            }
+        } else {
+            journal.give_back()?;
+            journal.finish_if(true);
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_reg(&self, key: &str, name: &str, ty: &str, data: &str) -> Result<(), String> {
         let entry = Entry::Reg { key: key.into(), name: name.into(), old: reg_get(key, name)? };
         ops::record_and_apply(&self.0, entry, || reg_add_typed(key, name, ty, data))

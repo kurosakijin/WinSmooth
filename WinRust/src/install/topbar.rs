@@ -154,6 +154,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         super::owned::remove_file(&legacy)?;
         unblock_start();
+        Journal::game_dvr(true)?;
         game_protocols(&smooth, true);
         lyrics_install(d);
         Ok(())
@@ -198,6 +199,7 @@ fn game_protocols(exe: &Path, install: bool) {
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
     restore_explorer()?;
+    Journal::game_dvr(false)?;
     game_protocols(&bar_dir().join("smooth.exe"), false);
     stop_smooth(&bar_dir().join("smooth.exe"))?;
     if let Some(link) = super::tools::tool_link("topbar") { soft("WinSmooth", super::owned::remove_file(&link)); }

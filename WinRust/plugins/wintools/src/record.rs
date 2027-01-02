@@ -11,6 +11,8 @@ use windows_sys::Win32::{
 use winrust_common::{t, style::{BAD, pal, style, ui_face}};
 use plan::Rt;
 use sound::Sound;
+mod window;
+mod app_audio;
 
 #[path = "../../topbar/src/rec/capture.rs"] mod capture;
 #[path = "../../topbar/src/rec/gpu.rs"] mod gpu;
@@ -43,12 +45,16 @@ fn new_file() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub(super) fn run(monitor: isize) -> i32 {
+pub(super) fn run(monitor: isize, target: Option<(isize, u32)>) -> i32 {
     unsafe {
         let lock = CreateEventW(null(), 1, 0, wide(r"Local\WinSmooth.GameCapture.Stop").as_ptr());
         if lock.is_null() { return 1; }
         if GetLastError() == ERROR_ALREADY_EXISTS { return 2; }
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let monitor = if let Some((hwnd, pid)) = target {
+            if !window::valid(hwnd, pid) { return 5; }
+            MonitorFromWindow(hwnd as _, MONITOR_DEFAULTTONEAREST) as isize
+        } else { monitor };
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as _, ..zeroed() };
         if GetMonitorInfoW(monitor as _, &mut info) == 0 { return 1; }
         let r = info.rcMonitor;
@@ -68,12 +74,18 @@ pub(super) fn run(monitor: isize) -> i32 {
         let audio = value("SystemAudio", &[0, 1], 1) == 1;
         let area = (r.left, r.top, r.right, r.bottom);
         pill::GAME_MONITOR.set(Some(area));
-        let result = capture::session(area, Sound { computer: audio, mic: false });
+        let result = if let Some((hwnd,pid)) = target {
+            capture::session_with(area, move |file| window::record(hwnd, pid, audio, file))
+        } else {
+            capture::session(area, Sound { computer: audio, mic: false })
+        };
         match result {
             Ok((file, why, _)) => {
                 println!("{file}");
                 if why.is_some() { 3 } else { 0 }
             }
+            Err(e) if e == "app audio" => 6,
+            Err(e) if e == "window" => 5,
             Err(e) => { eprintln!("{e}"); if plan::hevc() { 4 } else { 1 } }
         }
     }

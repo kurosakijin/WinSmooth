@@ -233,6 +233,8 @@ pub enum Act {
     Flight,
     GameShot,
     RecordScreen,
+    CaptureMode(bool),
+    CaptureWindow(isize, u32),
     GamePage(GamePage),
     QuickPage(bool),
     Benchmark,
@@ -376,7 +378,7 @@ pub enum Pill {
 pub enum GameActivity { App, Playing, Running }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum GamePage { Controls, Performance, Activity(usize) }
+pub enum GamePage { Controls, Performance, Activity(usize), Windows(usize) }
 
 #[derive(PartialEq, Eq)]
 pub struct GameSession {
@@ -407,6 +409,9 @@ pub struct State {
     pub game_page: GamePage,
     pub quick_more: bool,
     pub game_recording: bool,
+    pub capture_window: bool,
+    pub capture_target: Option<(isize, u32)>,
+    pub capture_audio: bool,
     pub bench: crate::benchmark::History,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
@@ -524,6 +529,9 @@ impl State {
             game_page: GamePage::Controls,
             quick_more: false,
             game_recording: false,
+            capture_window: true,
+            capture_target: None,
+            capture_audio: true,
             bench: Default::default(),
             attention: Default::default(),
             agents: None,

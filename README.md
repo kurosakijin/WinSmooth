@@ -165,7 +165,7 @@ Open any screenshot for the full image or [search the interactive gallery](https
 <tr>
 <td width="50%" valign="top">
 <a href="docs/images/gaming.png"><img src="docs/images/gaming.png" width="100%" alt="Game Bar in WinSmooth"></a>
-<p><strong>Game Bar</strong><br>Press <kbd>Win</kbd> + <kbd>G</kbd> over a game, app or desktop. Take a screenshot or record locally with your choice of resolution, frame rate, bitrate and encoder. If Windows asks which app should open <code>ms-gamingoverlay</code>, select <strong>WinSmooth Game Bar</strong> and choose <strong>Always</strong>.</p>
+<p><strong>Game Bar</strong><br>Press <kbd>Win</kbd> + <kbd>G</kbd> over a game, app or desktop. Choose <strong>Window</strong> to record a single window with audio from its app and child processes, or <strong>Display</strong> for the full monitor and default audio output. If your game mutes itself after Alt+Tab, enable background audio in the game to keep recording its sound. Set resolution, frame rate, bitrate and encoder under Gaming. Installing Game Bar disables Windows Game DVR for your account. Uninstall restores the previous capture flags. If Windows asks which app should open <code>ms-gamingoverlay</code>, select <strong>WinSmooth Game Bar</strong> and choose <strong>Always</strong>.</p>
 </td>
 <td width="50%" valign="top">
 <a href="docs/images/gaming-performance.png"><img src="docs/images/gaming-performance.png" width="100%" alt="Benchmark in WinSmooth"></a>

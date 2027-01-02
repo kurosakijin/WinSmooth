@@ -72,7 +72,7 @@ impl Track {
     }
 }
 
-struct Device {
+pub(super) struct Device {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     id: Option<String>,
@@ -102,15 +102,18 @@ impl Device {
         let (flow, loopback) = if mic { (eCapture, 0) } else { (eRender, AUDCLNT_STREAMFLAGS_LOOPBACK) };
         let device = devices.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None).ok()?;
+        let track = Self::start(client, loopback, id_of(&device))?;
+        if mic { NO_MIC.store(false, Relaxed); }
+        Some(track)
+    }
+
+    pub(super) unsafe fn start(client: IAudioClient, loopback: u32, id: Option<String>) -> Option<Device> {
         let format = WAVEFORMATEX { wFormatTag: 1, nChannels: 2, nSamplesPerSec: HZ as u32, nAvgBytesPerSec: HZ as u32 * 4, nBlockAlign: 4, wBitsPerSample: 16, cbSize: 0 };
         let flags = loopback | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 10_000_000, 0, &format, None).ok()?; // one second of room
         let capture = client.GetService().ok()?;
         client.Start().ok()?;
-        if mic {
-            NO_MIC.store(false, Relaxed);
-        }
-        Some(Device { client, capture, id: id_of(&device) })
+        Some(Device { client, capture, id })
     }
 
     /// Is another output the default now? This one still answers then, but nothing plays on it any more.
@@ -119,7 +122,7 @@ impl Device {
     }
 
     /// Appends what came in since the last call. False when the device is gone (headphones unplugged).
-    unsafe fn read(&self, out: &mut Vec<u8>) -> bool {
+    pub(super) unsafe fn read(&self, out: &mut Vec<u8>) -> bool {
         loop {
             let Ok(waiting) = self.capture.GetNextPacketSize() else { return false };
             if waiting == 0 {

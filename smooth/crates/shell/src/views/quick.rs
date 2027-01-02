@@ -55,7 +55,7 @@ fn brightness_never_controls_a_different_screen() {
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
-        Quick::Gaming => 328.0,
+        Quick::Gaming => 420.0,
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             PAD * 2.0 + 2.0 * TILE_ROW + GAP + sliders * 48.0 + tray_height(tray(st).len()) + FOOTER
@@ -169,6 +169,10 @@ fn gaming(ui:&mut Ui,mut a:Rect) {
                 ui.text("Activity on this PC", head, 16.0, 600, c.text);
                 activity(ui, a, page);
             }
+            GamePage::Windows(page) => {
+                ui.text("Choose a window", head, 16.0, 600, c.text);
+                window_picker(ui, a, page);
+            }
             GamePage::Controls => {}
         }
         return;
@@ -193,11 +197,13 @@ fn gaming(ui:&mut Ui,mut a:Rect) {
     ui.text(status,head.cut_top(16.0),11.5,500,c.dim);
     ui.text(if name.is_empty() {"Desktop"}else{name},head,15.0,600,c.text);
     a.cut_top(12.0);
+    capture_source(ui, a.cut_top(80.0));
+    a.cut_top(12.0);
     let capture=a.cut_top(52.0).columns(2,8.0);
     for (mut r,glyph,title,action) in [
         (capture[0],g::CAMERA,tr("Screenshot"),Act::GameShot),
         if st.game_recording { (capture[1],'\u{E71A}',"Stop recording",Act::RecordScreen) }
-        else { (capture[1],'\u{E7C8}',"Record screen",Act::RecordScreen) }
+        else { (capture[1],'\u{E7C8}',if st.capture_window {"Record window"} else {"Record display"},Act::RecordScreen) }
     ] {
         ui.p.fill(r,12.0,c.card);
         ui.spot(r,title,12.0,action);
@@ -249,6 +255,62 @@ fn gaming(ui:&mut Ui,mut a:Rect) {
         ui.p.icon(g::RIGHT, r.cut_right(36.0), 11.0, c.dim);
         ui.text(label, r, 13.0, 500, c.text);
     }
+}
+
+fn capture_source(ui: &mut Ui, mut a: Rect) {
+    let (st,c) = (ui.st, ui.c);
+    let selector = a.cut_top(36.0);
+    ui.p.fill(selector, 10.0, c.track);
+    let modes = selector.inset(3.0,3.0).columns(2, 4.0);
+    for (i, label, glyph) in [(0,"Window",g::WINDOW),(1,"Display",g::SCREEN)] {
+        let r = modes[i];
+        let active = st.capture_window == (i == 0);
+        if active { ui.p.fill(r, 8.0, c.card); }
+        if !st.game_recording { ui.spot(r, label, 8.0, Act::CaptureMode(i == 0)); }
+        let mut group = r.center(98.0, r.h);
+        ui.p.icon(glyph, group.cut_left(29.0), 16.0, if active { c.accent } else { c.dim });
+        ui.text(label, group, 13.0, 600, if active { c.text } else { c.dim });
+    }
+    a.cut_top(5.0);
+    let mut row = a.inset(8.0, 0.0);
+    let source = if st.capture_window {
+        if !st.game_recording {
+            ui.spot(a, "Choose a window", 8.0, Act::GamePage(GamePage::Windows(0)));
+            ui.p.icon(g::RIGHT, row.cut_right(20.0), 12.0, c.dim);
+        }
+        st.wins.iter().find(|w| Some((w.hwnd,w.pid)) == st.capture_target && !w.minimized)
+            .map(|w| w.title.as_str()).unwrap_or("Choose a window")
+    } else { "Entire display" };
+    ui.text(source, row.cut_top(21.0), 13.0, 500, c.text);
+    let audio = if !st.capture_audio { "Audio off" } else if st.capture_window { "Selected app audio only" }
+        else { "All audio on the default output" };
+    ui.text(audio, row, 11.5, 400, c.dim);
+}
+
+fn window_picker(ui: &mut Ui, mut a: Rect, page: usize) {
+    let (st,c) = (ui.st, ui.c);
+    let all: Vec<_> = st.wins.iter().filter(|w| w.pid != 0 && !w.minimized && !w.title.is_empty()).collect();
+    let mut footer = a.cut_bottom(35.0);
+    let count = ((a.h / 42.0) as usize).max(1);
+    let pages = all.len().div_ceil(count).max(1);
+    let page = page.min(pages-1);
+    if all.is_empty() { ui.center("Open or restore a window to record it.", a, 13.0, 400, c.dim); }
+    for w in all.iter().skip(page*count).take(count) {
+        let r = a.cut_top(42.0).inset(0.0, 2.0);
+        ui.spot(r, &w.title, 9.0, Act::CaptureWindow(w.hwnd, w.pid));
+        let mut line = r.inset(10.0, 0.0);
+        let icon = line.cut_left(30.0).center(20.0,20.0);
+        if Some((w.hwnd,w.pid)) == st.capture_target {
+            ui.p.fill(r, 9.0, c.card);
+            ui.p.fill(rect(r.x, r.cy()-8.0, 3.0, 16.0),1.5,c.accent);
+        }
+        if let Some(pic) = st.owner.get(&w.hwnd).and_then(|id| st.icon(id)) { ui.p.image(&pic,icon,3.0,1.0); }
+        else { ui.p.icon(g::WINDOW,icon,16.0,c.dim); }
+        ui.text(&w.title, line, 13.0, 500, c.text);
+    }
+    if page+1 < pages { ui.icon_button(footer.cut_right(32.0),g::RIGHT,"Next",Act::GamePage(GamePage::Windows(page+1))); }
+    if page > 0 { ui.icon_button(footer.cut_left(32.0),g::BACK,"Previous",Act::GamePage(GamePage::Windows(page-1))); }
+    ui.center(&format!("{} / {}",page+1,pages),footer,12.0,400,c.dim);
 }
 
 fn reading(v: Option<f32>) -> String {

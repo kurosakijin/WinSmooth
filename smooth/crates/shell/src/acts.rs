@@ -450,7 +450,31 @@ impl App {
                     link.send(jobs::Msg::GameShot(wins::game_shot(monitor)));
                 });
             }
+            Act::CaptureMode(window) => {
+                if !self.st.game_recording {
+                    self.st.capture_window = window;
+                    wins::set_window_capture(window);
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::CaptureWindow(h, pid) => {
+                if !self.st.game_recording {
+                    self.st.capture_target = Some((h, pid));
+                    self.st.game_page = GamePage::Controls;
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Act::RecordScreen => {
+                let mut target = None;
+                if self.st.capture_window && !self.st.game_recording {
+                    target = self.st.capture_target.filter(|&key| self.st.wins.iter().any(|w|
+                        !w.minimized && key == (w.hwnd,w.pid)));
+                    if target.is_none() {
+                        self.st.game_page = GamePage::Windows(0);
+                        self.dirty |= topic::VIEW;
+                        return;
+                    }
+                }
                 let monitor = self.here();
                 self.close(true);
                 if self.st.game_recording {
@@ -459,7 +483,7 @@ impl App {
                     let link = self.link.clone();
                     util::thread("game-record", move || {
                         std::thread::sleep(Duration::from_millis(350));
-                        link.send(jobs::Msg::GameRecorded(wins::game_record(monitor)));
+                        link.send(jobs::Msg::GameRecorded(wins::game_record(monitor, target)));
                     });
                 }
             }

@@ -5,6 +5,10 @@ pub(super) static CARD_REFUSED: AtomicBool = AtomicBool::new(false); // its enco
 const EARLY: i64 = 30_000_000; // 100 ns: a recording that breaks off sooner is started again without the graphics card
 
 pub(super) unsafe fn session(r: Rt, sound: Sound) -> Result<Film, String> {
+    session_with(r, move |file| capture(r, sound, file, &STOP, true))
+}
+
+pub(super) unsafe fn session_with(r: Rt, run: impl FnOnce(&Path) -> Result<Option<String>, String> + Send + 'static) -> Result<Film, String> {
     SetThreadDpiAwarenessContext(-4isize as _);
     let path = new_file()?;
     let (ring, pill) = windows(r);
@@ -13,7 +17,7 @@ pub(super) unsafe fn session(r: Rt, sound: Sound) -> Result<Film, String> {
     }
     let (file, to) = (path.clone(), pill as isize);
     let worker = thread::spawn(move || {
-        let result = capture(r, sound, &file, &STOP, true);
+        let result = run(&file);
         PostMessageW(to as HWND, OVER, 0, 0);
         result
     });

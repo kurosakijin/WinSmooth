@@ -1501,7 +1501,13 @@ impl App {
             self.st.game_recording = wins::game_recording(false);
             self.st.bench.reopen();
             self.later(Tick::Stats, 0);
-            self.game_sessions(wins::root_owner(wins::foreground()));
+            let front = wins::root_owner(wins::foreground());
+            if !self.st.game_recording {
+                (self.st.capture_window, self.st.capture_audio) = wins::capture_options();
+                self.st.capture_target = self.st.wins.iter().find(|w| w.hwnd == front && !w.minimized && w.pid != 0)
+                    .map(|w| (w.hwnd, w.pid));
+            }
+            self.game_sessions(front);
             self.open(overlay,Some(self.here()),None);
         }
     }

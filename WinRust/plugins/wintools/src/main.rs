@@ -47,7 +47,13 @@ const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "di
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--record-monitor")) {
         let monitor = std::env::args().nth(2).and_then(|arg| arg.parse().ok()).unwrap_or_default();
-        std::process::exit(record::run(monitor));
+        std::process::exit(record::run(monitor, None));
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--record-window")) {
+        let mut args = std::env::args().skip(2);
+        let Some(hwnd) = args.next().and_then(|v| v.parse::<isize>().ok()) else { std::process::exit(5) };
+        let Some(pid) = args.next().and_then(|v| v.parse::<u32>().ok()) else { std::process::exit(5) };
+        std::process::exit(record::run(0, Some((hwnd, pid))));
     }
     let mut preview=std::env::args_os().skip(1);
     if preview.next().as_deref()==Some(std::ffi::OsStr::new("--video-thumbnail")) {

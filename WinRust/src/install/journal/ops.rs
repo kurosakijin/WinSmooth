@@ -2,6 +2,11 @@
 use std::{fs, io::Write, path::Path};
 use winrust_common::{journal::Entry, tf};
 
+pub(crate) const GAME_DVR: [(&str, &str); 2] = [
+    (r"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled"),
+    (r"HKCU\System\GameConfigStore", "GameDVR_Enabled"),
+];
+
 pub(crate) fn entries_at(file: &Path) -> Result<Vec<Entry>, String> {
     let path = file.display();
     let text = fs::read_to_string(file).map_err(|e| format!("{path}: {e}"))?;
@@ -140,6 +145,25 @@ mod tests {
 
     const SB_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Search";
     const SH_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchHost.exe";
+
+    #[test]
+    fn game_dvr_reinstall_preserves_original_and_absent_values() {
+        let path = temp_journal("");
+        for old in [[Some(("REG_DWORD","1")), None], [Some(("REG_DWORD","0")); 2]] {
+            for ((key, name), value) in GAME_DVR.into_iter().zip(old) {
+                record_and_apply(&path, reg(key, name, value), || Ok(())).unwrap();
+            }
+        }
+        let mut actions = Vec::new();
+        play_back_with(&path, |entry| restore_with(entry, |_, args| {
+            actions.push(args.join(" "));
+            Ok(())
+        }, |_,_| Ok(Some(("REG_DWORD".into(),"0".into()))), |_,_| {})).unwrap();
+        assert_eq!(actions.len(), 2);
+        assert!(actions[0].contains("delete") && actions[0].contains("GameDVR_Enabled"));
+        assert!(actions[1].contains("AppCaptureEnabled") && actions[1].contains("/d 1"));
+        fs::remove_file(path).unwrap();
+    }
 
     fn temp_journal(content: &str) -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);

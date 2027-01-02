@@ -574,25 +574,48 @@ pub fn game_recording(stop: bool) -> bool {
 #[path = "fullscreen_capture.rs"]
 mod fullscreen_capture;
 
-pub fn game_record(monitor: isize) -> std::result::Result<String, &'static str> {
+const CAPTURE_KEY: &str = r"Software\WinSmooth\Captures";
+
+pub fn capture_options() -> (bool, bool) {
+    let on = |key| crate::util::reg_u32(HKEY_CURRENT_USER, CAPTURE_KEY, key) != Some(0);
+    (on("WindowCapture"), on("SystemAudio"))
+}
+
+pub fn set_window_capture(window: bool) {
+    let _ = crate::util::reg_set_u32(HKEY_CURRENT_USER, CAPTURE_KEY, "WindowCapture", window as u32);
+}
+
+pub fn game_record(monitor: isize, target: Option<(isize, u32)>) -> std::result::Result<String, &'static str> {
     let missing = "Install WinSmooth Accessories for recording, or use Win+Shift+R.";
     let exe = std::env::current_exe().map_err(|_| missing)?;
     let recorder = exe.parent().and_then(|p| p.parent()).ok_or(missing)?.join(r"wintools\wintools.exe");
-    record_with(&recorder, monitor)
+    record_target(&recorder, monitor, target)
 }
 
+#[cfg(test)]
 fn record_with(recorder: &std::path::Path, monitor: isize) -> std::result::Result<String, &'static str> {
+    record_target(recorder, monitor, None)
+}
+
+fn record_target(recorder: &std::path::Path, monitor: isize, target: Option<(isize, u32)>) -> std::result::Result<String, &'static str> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     let missing = "Install WinSmooth Accessories for recording, or use Win+Shift+R.";
-    let result = Command::new(recorder).arg("--record-monitor").arg(monitor.to_string())
-        .creation_flags(0x08000000).output().map_err(|_| missing)?;
+    let mut cmd = Command::new(recorder);
+    if let Some((hwnd,pid)) = target {
+        cmd.arg("--record-window").arg(hwnd.to_string()).arg(pid.to_string());
+    } else {
+        cmd.arg("--record-monitor").arg(monitor.to_string());
+    }
+    let result = cmd.creation_flags(0x08000000).output().map_err(|_| missing)?;
     #[cfg(test)]
     eprintln!("Recorder status {:?}: {}", result.status.code(), String::from_utf8_lossy(&result.stderr));
     let file = String::from_utf8_lossy(&result.stdout).trim().to_string();
     match result.status.code() {
         Some(0) if std::path::Path::new(&file).is_file() => Ok(file),
         Some(2) => Err("A recording is already running."),
+        Some(5) => Err("Window capture unavailable. Restore the window or choose another app."),
+        Some(6) => Err("App audio unavailable. No desktop audio was recorded. Check Captures settings."),
         Some(4) => Err("HEVC recording failed. Try H.264 under Settings > Gaming > Captures."),
         Some(3) => Err("Recording stopped early. Check Videos\\Captures and free disk space."),
         _ => Err("Could not save a recording. Check available space or try Win+Shift+R."),
