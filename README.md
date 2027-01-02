@@ -37,6 +37,12 @@ For a smaller change, start with **File manager**. It opens Explorer as a standa
 >
 > **Remove apps** is optional and irreversible through WinSmooth. It removes selected bundled apps for existing and future users. Make a backup before choosing it.
 
+### WinPaint
+
+[Download WinPaint for Windows x64](https://github.com/kurosakijin/WinPaint/releases/latest/download/WinPaint-windows-x64.zip) · [See Paint and Studio in action](https://kurosakijin.github.io/WinPaint/)
+
+A separate portable drawing app by Asheparte. Sketch, paint layered PSDs, lay out manga panels and animate with onion skin. WinPaint works with or without the WinSmooth shell and updates independently.
+
 ## Feature gallery
 
 Open any screenshot for the full image or [search the interactive gallery](https://kurosakijin.github.io/WinSmooth/#apps). Shell previews use sample data. The controls and devices shown depend on your installation.

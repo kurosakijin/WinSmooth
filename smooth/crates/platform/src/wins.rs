@@ -115,6 +115,20 @@ fn process_aumid(pid: u32) -> Option<String> {
         r.is_ok().then(|| text(&b))
     }
 }
+// Windows may put a DWM proxy in front of a hung app. Use the proxy for
+// clicks and the original window for its process, app identity and icon.
+fn ghost_source(h: HWND) -> Option<HWND> {
+    if class(h) != "Ghost" { return None; }
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    unsafe {
+        let module = GetModuleHandleW(w!("user32.dll")).ok()?;
+        let addr = GetProcAddress(module, s!("HungWindowFromGhostWindow"))?;
+        let source: unsafe extern "system" fn(HWND) -> HWND = std::mem::transmute(addr);
+        let original = source(h);
+        (original != h && IsWindow(Some(original)).as_bool()).then_some(original)
+    }
+}
+
 fn owner_of(h: HWND) -> Owner {
     unsafe {
         let mut pid = 0;
@@ -159,20 +173,28 @@ impl Lister {
             let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
         }
         let mut owners = self.owners.borrow_mut();
+        all.retain(|h| on_taskbar(*h));
+        let proxies: HashMap<_, _> = all.iter().filter_map(|&h| {
+            ghost_source(h).map(|source| (id(h), id(source)))
+        }).collect();
         let out: Vec<Win> = all
             .into_iter()
-            .filter(|h| on_taskbar(*h))
+            .filter(|h| !proxies.values().any(|&source| source == id(*h)))
             .filter_map(|h| {
                 let t = title(id(h));
                 if t.is_empty() {
                     return None;
                 }
-                let entry=owners.entry(id(h)).or_insert_with(|| owner_of(h));
-                if entry.pid!=pid(h) && class(h)!="ApplicationFrameWindow" {
-                    *entry=owner_of(h);
+                let source = proxies.get(&id(h)).copied().unwrap_or_else(|| id(h));
+                let real = hwnd(source);
+                let cls = class(real);
+                let entry = owners.entry(source).or_insert_with(|| owner_of(real));
+                if (entry.pid != pid(real) && cls != "ApplicationFrameWindow")
+                    || (entry.exe.is_empty() && entry.aumid.is_empty())
+                {
+                    *entry = owner_of(real);
                 }
-                let mut o=entry.clone();
-                let cls = class(h);
+                let mut o = entry.clone();
                 if let Some(id) = crate::viewers::window_id(&cls, &o.exe) { o.aumid = id.to_owned(); }
                 else if cls.starts_with("wintools-") && (o.exe.is_empty() || o.exe.to_ascii_lowercase().ends_with(r"\wintools\wintools.exe")) {
                     o.aumid.clone_from(&cls);
@@ -185,14 +207,14 @@ impl Lister {
             })
             .collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.hwnd).collect();
-        owners.retain(|h, _| live.contains(h));
+        owners.retain(|h, _| live.contains(h) || proxies.values().any(|source| source == h));
         out
     }
 }
 
 /// The icon a window shows for itself. It may have to answer first, so not for the thread of the interface.
 pub fn icon(h: isize) -> Option<Pixels> {
-    let w = hwnd(h);
+    let w = ghost_source(hwnd(h)).unwrap_or_else(|| hwnd(h));
     let asked = |kind: u32| unsafe {
         let mut out = 0usize;
         SendMessageTimeoutW(w, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, 300, Some(&mut out));
@@ -201,7 +223,9 @@ pub fn icon(h: isize) -> Option<Pixels> {
     let of_class = |i| unsafe { GetClassLongPtrW(w, i) };
     // These belong to the window and are not ours to destroy.
     let read = |i: usize| (i != 0).then(|| image::from_hicon(HICON(i as _))).flatten();
-    let own = [ICON_BIG, ICON_SMALL2, ICON_SMALL].into_iter().find_map(|k| read(asked(k)));
+    let own = if hung(id(w)) { None } else {
+        [ICON_BIG, ICON_SMALL2, ICON_SMALL].into_iter().find_map(|k| read(asked(k)))
+    };
     own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 

@@ -635,6 +635,10 @@ impl State {
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
     pub fn app_name(&self, id: &str) -> String {
+        if id.starts_with("window:") {
+            return self.wins.iter().find(|w| self.owner.get(&w.hwnd).is_some_and(|k| k == id))
+                .map(|w| w.title.clone()).unwrap_or_default();
+        }
         if id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) || id.ends_with(r"\rust-explorer.exe") || id.ends_with(r"\rs-files.exe") {
             return "Explorer".into();
         }

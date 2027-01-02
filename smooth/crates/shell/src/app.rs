@@ -1093,7 +1093,11 @@ impl App {
                 if st.icons.borrow().len() > 500 {
                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
                 }
-                st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+                let keep = p.is_none() && st.tasks.iter().any(|t| t.id == k && !t.windows.is_empty())
+                    && st.icons.borrow().get(&k).is_some_and(Option::is_some);
+                if !keep {
+                    st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+                }
                 self.dirty |= topic::ICONS;
             }
             Msg::StartFolders(folders) => {
@@ -1573,8 +1577,10 @@ impl App {
                 // A pinned program that is not in the app list goes by its path.
                 if !w.exe.is_empty() {
                     w.exe.clone()
-                } else {
+                } else if !w.aumid.is_empty() {
                     w.aumid.clone()
+                } else {
+                    format!("window:{}:{}", w.pid, w.hwnd)
                 }
             });
             owner.insert(w.hwnd, id);
@@ -1601,6 +1607,15 @@ impl App {
         for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| st.icons.borrow().contains_key(&t.id)) {
             // Its picture was looked for while there was no window to ask.
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
+        }
+        for task in &tasks {
+            if let Some(&h) = task.windows.first() {
+                if st.icons.borrow().get(&task.id).is_some_and(Option::is_none)
+                    && st.tasks.iter().any(|old| old.id == task.id && !old.windows.is_empty() && !old.windows.contains(&h))
+                {
+                    self.to.loader.load(task.id.clone(), Some(h));
+                }
+            }
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;

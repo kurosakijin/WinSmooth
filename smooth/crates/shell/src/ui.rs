@@ -397,7 +397,11 @@ impl<'a, 'p> Ui<'a, 'p> {
 
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * 0.26, c.track);
-    let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
+    let Some(initial) = name.trim_start().chars().next().filter(|ch| ch.is_alphanumeric()) else {
+        p.icon(g::WINDOW, r, r.h * 0.72, c.dim);
+        return;
+    };
+    let l: String = initial.to_uppercase().collect();
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
