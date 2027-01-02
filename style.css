@@ -125,6 +125,16 @@ kbd{border:1px solid #ffffff30;border-radius:5px;padding:3px 6px;font:12px Inter
 #show-all{margin:36px auto 0;display:flex;min-height:47px;font-size:14px}
 #empty{text-align:center;padding:70px 0}
 #empty button{margin-top:20px}
+.paint-promo{display:grid;grid-template-columns:4fr 6fr;align-items:center;gap:4%;margin-bottom:clamp(60px,7vw,104px);border:1px solid var(--line);border-radius:26px;background:radial-gradient(ellipse at 92% 78%,#733d56,transparent 56%),linear-gradient(110deg,#101628,#282349);overflow:hidden}
+.paint-copy{padding:clamp(28px,4vw,62px) 0 clamp(28px,4vw,62px) clamp(24px,4vw,60px)}
+.paint-copy h2{margin:14px 0}
+.paint-copy p{color:#d0d6e9;line-height:1.6;margin:0 0 24px}
+.paint-tour{display:inline-block;margin:12px;color:#ddd5ff;font-weight:600}
+.paint-tour:hover{text-decoration:underline}
+.paint-copy small{display:block;margin-top:12px;color:var(--quiet)}
+.paint-art{display:block;margin:32px -7% 32px 0}
+.paint-art img{display:block;width:100%;border:1px solid #ffffff30;border-radius:12px;box-shadow:0 24px 50px #05061680}
+@media(max-width:950px){.paint-promo{display:block}.paint-copy{padding:28px}.paint-art{margin:0 20px 20px}.paint-tour{margin-left:0;padding-left:10px}}
 .install,footer{border-top:1px solid var(--line)}
 .install{background:linear-gradient(110deg,#0c101b 28%,transparent),radial-gradient(ellipse at 80% 30%,#18274e,#0c101b 68%);border-bottom:1px solid var(--line)}
 .install-layout{display:grid;grid-template-columns:1fr 1.22fr;gap:60px 7%;align-items:center}
